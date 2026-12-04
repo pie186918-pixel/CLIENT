@@ -58,10 +58,73 @@ Deno.serve(async (req) => {
     if (ue || !ud?.user) return json({ errore: "Accesso scaduto, rientra" }, 401);
 
     const { data: staff } = await admin
-      .from("staff").select("user_id").eq("user_id", ud.user.id).maybeSingle();
+      .from("staff").select("user_id, ruolo").eq("user_id", ud.user.id).maybeSingle();
     if (!staff) return json({ errore: "Solo la clinica può farlo" }, 403);
 
     const body = await req.json().catch(() => ({}));
+
+    // ---------- Gestione personale (solo responsabile) ----------
+    if (String(body.azione ?? "").endsWith("_staff")) {
+      if (staff.ruolo !== "responsabile") {
+        return json({ errore: "Solo il responsabile può gestire il personale" }, 403);
+      }
+
+      if (body.azione === "crea_staff") {
+        const nome = String(body.nome ?? "").trim();
+        const email = String(body.email ?? "").trim().toLowerCase();
+        const ruolo = body.ruolo === "responsabile" ? "responsabile" : "veterinario";
+        if (!nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+          return json({ errore: "Inserisci nome ed email validi" }, 400);
+        }
+        if (email.endsWith("@" + EMAIL_DOMINIO)) {
+          return json({ errore: "Questa email non si può usare" }, 400);
+        }
+        const password = nuovaPassword();
+        const { data, error } = await admin.auth.admin.createUser({
+          email, password, email_confirm: true, user_metadata: { tipo: "staff", nome },
+        });
+        if (error) {
+          if (/already|exists|registered/i.test(error.message)) {
+            return json({ errore: "Esiste già un account con questa email" }, 409);
+          }
+          throw error;
+        }
+        const { error: ei } = await admin
+          .from("staff").insert({ user_id: data.user.id, nome, email, ruolo });
+        if (ei) {
+          await admin.auth.admin.deleteUser(data.user.id);
+          throw ei;
+        }
+        return json({ nome, email, ruolo, password });
+      }
+
+      const { data: membro } = await admin
+        .from("staff").select("user_id, nome, email, ruolo")
+        .eq("user_id", body.user_id ?? "").maybeSingle();
+      if (!membro) return json({ errore: "Account non trovato" }, 404);
+
+      if (body.azione === "reset_staff") {
+        const password = nuovaPassword();
+        const { error } = await admin.auth.admin.updateUserById(membro.user_id, { password });
+        if (error) throw error;
+        return json({ nome: membro.nome, email: membro.email, ruolo: membro.ruolo, password });
+      }
+
+      if (body.azione === "elimina_staff") {
+        if (membro.user_id === ud.user.id) {
+          return json({ errore: "Non puoi rimuovere il tuo stesso account" }, 400);
+        }
+        await admin.from("staff").delete().eq("user_id", membro.user_id);
+        const { error } = await admin.auth.admin.deleteUser(membro.user_id);
+        if (error) {
+          // Se non si può eliminare, l'account viene bloccato per sempre
+          await admin.auth.admin.updateUserById(membro.user_id, { ban_duration: "876000h" });
+        }
+        return json({ ok: true });
+      }
+
+      return json({ errore: "Azione sconosciuta" }, 400);
+    }
 
     // ---------- Nuovo cliente ----------
     if (body.azione === "crea") {

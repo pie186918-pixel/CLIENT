@@ -56,7 +56,12 @@ function layout(contenuto, indietro) {
         : `<span class="logo-s" aria-hidden="true">🐾</span>`}
       <div class="top-tit"><strong>${esc(NOME_CLINICA)}</strong><span>${sotto}</span></div>
       <button class="btn piccolo" id="b-esci">Esci</button>
-    </div></header>
+    </div>
+    ${stato.responsabile && !indietro ? `<nav class="schede"><div class="schede-in">
+      <a href="#/" class="${location.hash.startsWith("#/gestione") ? "" : "attiva"}">Pazienti</a>
+      <a href="#/gestione" class="${location.hash.startsWith("#/gestione") ? "attiva" : ""}">Gestione</a>
+    </div></nav>` : ""}
+    </header>
     <main class="contenuto">${contenuto}</main>`;
 }
 
@@ -118,7 +123,7 @@ async function avvio() {
   if (session) await caricaRuolo(session.user);
   sb.auth.onAuthStateChange((evento) => {
     if (evento === "SIGNED_OUT") {
-      Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "" });
+      Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "", responsabile: false });
       router();
     }
   });
@@ -127,8 +132,11 @@ async function avvio() {
 }
 
 async function caricaRuolo(user) {
-  const { data: st } = await sb.from("staff").select("nome").eq("user_id", user.id).maybeSingle();
-  if (st) { Object.assign(stato, { utente: user, ruolo: "clinica", nome: st.nome }); return true; }
+  const { data: st } = await sb.from("staff").select("*").eq("user_id", user.id).maybeSingle();
+  if (st) {
+    Object.assign(stato, { utente: user, ruolo: "clinica", nome: st.nome, responsabile: st.ruolo === "responsabile" });
+    return true;
+  }
   const { data: cl } = await sb.from("clienti").select("id, nome, codice").eq("user_id", user.id).maybeSingle();
   if (cl) { Object.assign(stato, { utente: user, ruolo: "cliente", cliente: cl }); return true; }
   stato.msgLogin = "Questo account non è collegato a nessun cliente.";
@@ -142,6 +150,7 @@ async function router() {
   try {
     if (sezione === "animale" && id) return await paginaAnimale(id);
     if (sezione === "cliente" && id && stato.ruolo === "clinica") return await paginaCliente(id);
+    if (sezione === "gestione" && stato.responsabile) return await paginaGestione();
     return stato.ruolo === "clinica" ? await paginaClienti() : await paginaMieiAnimali();
   } catch (e) {
     mostra(layout(`<div class="card errore">Qualcosa è andato storto: ${esc(e.message)}</div>
@@ -390,6 +399,95 @@ async function paginaCliente(id) {
       toast("Cliente eliminato");
       location.hash = "#/";
     } catch (err) { toast(err.message, true); e.target.disabled = false; }
+  };
+}
+
+// ---------------------------------------------------------------- gestione personale
+async function paginaGestione() {
+  const { data: staff, error } = await sb
+    .from("staff").select("user_id, nome, email, ruolo").order("ruolo").order("nome");
+  if (error) throw error;
+  const io = stato.utente.id;
+
+  mostra(layout(`
+    <div class="riga-titolo"><h2>Personale della clinica</h2></div>
+    <ul class="lista" style="margin-bottom:1rem">${staff.map((s) => `
+      <li class="voce" style="flex-wrap:wrap">
+        <span class="ico" aria-hidden="true">${s.ruolo === "responsabile" ? "⭐" : "🩺"}</span>
+        <span class="info"><strong>${esc(s.nome || "—")}${s.user_id === io ? " (tu)" : ""}</strong>
+          <span>${esc(s.email || "")} · ${s.ruolo === "responsabile" ? "Responsabile" : "Veterinario"}</span></span>
+        ${s.user_id === io ? "" : `<span class="azioni">
+          <button class="btn piccolo" data-reset="${s.user_id}">Nuova password</button>
+          <button class="btn piccolo pericolo" data-rimuovi="${s.user_id}">Rimuovi</button></span>`}
+      </li>`).join("")}</ul>
+
+    <form class="card" id="f-staff">
+      <h3 style="margin-bottom:.8rem">Aggiungi veterinario</h3>
+      <label>Nome<input name="nome" required autocomplete="off" placeholder="Es. Dott.ssa Bianchi"></label>
+      <label>Email<input name="email" type="email" required autocomplete="off" placeholder="Servirà per entrare"></label>
+      <label>Ruolo<select name="ruolo">
+        <option value="veterinario">Veterinario — crea clienti e carica foto</option>
+        <option value="responsabile">Responsabile — anche gestione del personale</option>
+      </select></label>
+      <p class="msg" id="msg-staff"></p>
+      <button class="btn primario">Crea account</button>
+    </form>`));
+
+  $("#f-staff").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const btn = e.submitter;
+    btn.disabled = true; btn.textContent = "Creazione…"; $("#msg-staff").textContent = "";
+    try {
+      const r = await chiamaFunzione({
+        azione: "crea_staff", nome: f.get("nome").trim(), email: f.get("email").trim(), ruolo: f.get("ruolo"),
+      });
+      await paginaGestione();
+      mostraCredenzialiStaff(r);
+    } catch (err) {
+      $("#msg-staff").textContent = err.message;
+      btn.disabled = false; btn.textContent = "Crea account";
+    }
+  };
+
+  $$("[data-reset]").forEach((b) => (b.onclick = async () => {
+    const s = staff.find((x) => x.user_id === b.dataset.reset);
+    if (!confirm(`Generare una nuova password per ${s.nome}? Quella vecchia smetterà di funzionare.`)) return;
+    b.disabled = true;
+    try { mostraCredenzialiStaff(await chiamaFunzione({ azione: "reset_staff", user_id: s.user_id })); }
+    catch (err) { toast(err.message, true); }
+    b.disabled = false;
+  }));
+
+  $$("[data-rimuovi]").forEach((b) => (b.onclick = async () => {
+    const s = staff.find((x) => x.user_id === b.dataset.rimuovi);
+    if (!confirm(`Rimuovere l'account di ${s.nome}? Non potrà più entrare. Le foto che ha caricato restano.`)) return;
+    b.disabled = true;
+    try {
+      await chiamaFunzione({ azione: "elimina_staff", user_id: s.user_id });
+      toast("Account rimosso");
+      paginaGestione();
+    } catch (err) { toast(err.message, true); b.disabled = false; }
+  }));
+}
+
+function mostraCredenzialiStaff({ nome, email, password }) {
+  const sito = location.origin + location.pathname;
+  const testo = `Ciao ${nome}! Ecco il tuo accesso all'area clinica della galleria foto di ${NOME_CLINICA}:\n\n` +
+    `Sito: ${sito}\nScheda: Clinica\nEmail: ${email}\nPassword: ${password}`;
+  const d = apriDialog(`
+    <div class="d-testa"><h3>Accesso · ${esc(nome)}</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+    <div class="credenziali">
+      <div><span>Email</span><span class="codice" style="font-size:1rem">${esc(email)}</span></div>
+      <div><span>Password</span><span class="codice">${esc(password)}</span></div>
+    </div>
+    <p class="avviso">La password si vede solo adesso. Consegnala ora: se la perde, ne generi una nuova da qui.</p>
+    <div class="d-azioni">
+      <button class="btn" id="b-copia-s">Copia</button>
+      <a class="btn primario" href="https://wa.me/?text=${encodeURIComponent(testo)}" target="_blank" rel="noopener">Invia su WhatsApp</a>
+    </div>`);
+  $("#b-copia-s", d).onclick = async () => {
+    try { await navigator.clipboard.writeText(testo); toast("Copiato"); } catch { toast("Copia non riuscita", true); }
   };
 }
 

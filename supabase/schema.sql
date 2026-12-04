@@ -9,6 +9,8 @@
 create table if not exists public.staff (
   user_id   uuid primary key references auth.users(id) on delete cascade,
   nome      text not null default '',
+  email     text,
+  ruolo     text not null default 'veterinario' check (ruolo in ('responsabile', 'veterinario')),
   creato_il timestamptz not null default now()
 );
 
