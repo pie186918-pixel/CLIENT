@@ -1,5 +1,8 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_ANON_KEY, NOME_CLINICA, EMAIL_DOMINIO } from "./config.js";
+import {
+  SUPABASE_URL, SUPABASE_ANON_KEY, NOME_CLINICA, EMAIL_DOMINIO,
+  FUNZIONE_GESTIONE, FUNZIONE_NOTIFICHE, VAPID_PUBLIC_KEY,
+} from "./config.js";
 
 const app = document.getElementById("app");
 const configurato = /^https:\/\//.test(SUPABASE_URL) && !SUPABASE_ANON_KEY.includes("INSERISCI");
@@ -41,8 +44,128 @@ function toast(msg, errore = false) {
 function mostra(html) {
   app.innerHTML = html;
   const esci = $("#b-esci");
-  if (esci) esci.onclick = async () => { await sb.auth.signOut(); location.hash = ""; };
+  if (esci) esci.onclick = async () => {
+    await togliIscrizione();
+    await sb.auth.signOut();
+    location.hash = "";
+  };
+  const bn = $("#b-notifiche");
+  if (bn) bn.onclick = attivaNotifiche;
+  const xn = $("#x-notifiche");
+  if (xn) xn.onclick = () => {
+    try { localStorage.setItem("notifiche-nascoste", "1"); } catch { /* niente */ }
+    $("#card-notifiche")?.remove();
+  };
   window.scrollTo(0, 0);
+}
+
+// ---------------------------------------------------------------- notifiche
+const pushSupportato = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+function chiaveBytes(b64) {
+  const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+function cardNotifiche() {
+  let nascosta = false;
+  try { nascosta = localStorage.getItem("notifiche-nascoste") === "1"; } catch { /* niente */ }
+  if (nascosta) return "";
+  if (pushSupportato() && Notification.permission === "granted") return "";
+  if (pushSupportato() && Notification.permission === "denied") return "";
+  const chi = stato.ruolo === "clinica" ? "un proprietario carica una foto di un tuo paziente" : "la clinica aggiunge una foto";
+  let corpo;
+  if (isIOS() && !standalone()) {
+    corpo = `<p style="margin:.3rem 0 0">Su iPhone tocca <b>Condividi</b> → <b>Aggiungi alla schermata Home</b>, poi apri la Galleria dall'icona e attiva qui le notifiche.</p>`;
+  } else if (!pushSupportato()) {
+    return "";
+  } else {
+    corpo = `<button class="btn primario piccolo" id="b-notifiche" style="margin-top:.6rem">Attiva notifiche</button>`;
+  }
+  return `<div class="card" id="card-notifiche" style="position:relative">
+    <button class="chiudi" id="x-notifiche" aria-label="Nascondi" style="position:absolute;top:6px;right:6px">×</button>
+    <strong>🔔 Ricevi un avviso</strong>
+    <p class="tenue piccolo-t" style="margin:.2rem 2rem 0 0">Ti arriva una notifica sul telefono quando ${chi}.</p>
+    ${corpo}</div>`;
+}
+
+async function registraSW() {
+  if (!pushSupportato()) return null;
+  try { return await navigator.serviceWorker.register("sw.js"); } catch { return null; }
+}
+
+async function salvaIscrizione(reg) {
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chiaveBytes(VAPID_PUBLIC_KEY) });
+  }
+  const { error } = await sb.from("notifiche_push").upsert(
+    { user_id: stato.utente.id, endpoint: sub.endpoint, iscrizione: sub.toJSON() },
+    { onConflict: "user_id,endpoint" },
+  );
+  if (error) throw error;
+}
+
+async function attivaNotifiche(e) {
+  const btn = e?.target;
+  if (btn) btn.disabled = true;
+  try {
+    const reg = await registraSW();
+    if (!reg) throw new Error("Questo browser non supporta le notifiche");
+    const permesso = await Notification.requestPermission();
+    if (permesso !== "granted") throw new Error("Notifiche non consentite. Puoi attivarle dalle impostazioni del browser.");
+    await navigator.serviceWorker.ready;
+    await salvaIscrizione(reg);
+    $("#card-notifiche")?.remove();
+    toast("Notifiche attivate");
+  } catch (err) {
+    toast(err.message, true);
+    if (btn) btn.disabled = false;
+  }
+}
+
+// Se le notifiche erano già attive, ricollega questo telefono all'account
+async function sincronizzaIscrizione() {
+  if (!pushSupportato() || Notification.permission !== "granted") return;
+  try {
+    const reg = await registraSW();
+    if (reg) { await navigator.serviceWorker.ready; await salvaIscrizione(reg); }
+  } catch { /* niente */ }
+}
+
+// All'uscita questo telefono smette di ricevere gli avvisi dell'account
+async function togliIscrizione() {
+  if (!pushSupportato()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) {
+      await sb.from("notifiche_push").delete().eq("endpoint", sub.endpoint);
+      await sub.unsubscribe();
+    }
+  } catch { /* niente */ }
+}
+
+async function avvisa(fotoId, quante) {
+  try { await sb.functions.invoke(FUNZIONE_NOTIFICHE, { body: { foto_id: fotoId, quante } }); }
+  catch { /* l'avviso è facoltativo */ }
+}
+
+// Elenco dei veterinari (per il menu "Veterinario di riferimento")
+let cacheStaff = null;
+async function elencoStaff() {
+  if (cacheStaff) return cacheStaff;
+  const { data } = await sb.from("staff").select("user_id, nome").order("nome");
+  cacheStaff = data || [];
+  return cacheStaff;
+}
+function opzioniVeterinari(staff, scelto) {
+  return `<option value="">— Nessuno —</option>` + staff.map((s) =>
+    `<option value="${s.user_id}" ${s.user_id === scelto ? "selected" : ""}>${esc(s.nome || "Senza nome")}${s.user_id === stato.utente.id ? " (tu)" : ""}</option>`).join("");
 }
 
 function layout(contenuto, indietro) {
@@ -78,7 +201,7 @@ function apriDialog(html, largo = false) {
 }
 
 async function chiamaFunzione(body) {
-  const { data, error } = await sb.functions.invoke("gestione-clienti-", { body });
+  const { data, error } = await sb.functions.invoke(FUNZIONE_GESTIONE, { body });
   if (error) {
     let msg = error.message;
     try { msg = (await error.context.json()).errore || msg; } catch { /* niente */ }
@@ -135,10 +258,16 @@ async function caricaRuolo(user) {
   const { data: st } = await sb.from("staff").select("*").eq("user_id", user.id).maybeSingle();
   if (st) {
     Object.assign(stato, { utente: user, ruolo: "clinica", nome: st.nome, responsabile: st.ruolo === "responsabile" });
+    cacheStaff = null;
+    sincronizzaIscrizione();
     return true;
   }
   const { data: cl } = await sb.from("clienti").select("id, nome, codice").eq("user_id", user.id).maybeSingle();
-  if (cl) { Object.assign(stato, { utente: user, ruolo: "cliente", cliente: cl }); return true; }
+  if (cl) {
+    Object.assign(stato, { utente: user, ruolo: "cliente", cliente: cl });
+    sincronizzaIscrizione();
+    return true;
+  }
   stato.msgLogin = "Questo account non è collegato a nessun cliente.";
   await sb.auth.signOut();
   return false;
@@ -231,19 +360,24 @@ function paginaLogin() {
 
 async function paginaClienti() {
   const { data: clienti, error } = await sb
-    .from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie)").order("nome");
+    .from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie, veterinario_id)").order("nome");
   if (error) throw error;
 
   mostra(layout(`
+    ${cardNotifiche()}
     <div class="riga-titolo"><h2>Clienti</h2>
       <button class="btn primario" id="b-nuovo">+ Nuovo cliente</button></div>
     <input id="cerca" class="cerca" type="search" placeholder="Cerca cliente, animale o codice…" aria-label="Cerca">
+    <label class="spunta-filtro"><input type="checkbox" id="solo-miei"> Solo i miei pazienti</label>
     <ul class="lista" id="lista"></ul>`));
 
-  const disegna = (q) => {
-    q = q.trim().toLowerCase();
-    const trovati = clienti.filter((c) => !q || [c.nome, c.codice, c.telefono, ...c.animali.map((a) => a.nome)]
-      .some((v) => (v || "").toLowerCase().includes(q)));
+  const disegna = () => {
+    const q = $("#cerca").value.trim().toLowerCase();
+    const miei = $("#solo-miei").checked;
+    const trovati = clienti
+      .filter((c) => !miei || c.animali.some((a) => a.veterinario_id === stato.utente.id))
+      .filter((c) => !q || [c.nome, c.codice, c.telefono, ...c.animali.map((a) => a.nome)]
+        .some((v) => (v || "").toLowerCase().includes(q)));
     $("#lista").innerHTML = trovati.length ? trovati.map((c) => `
       <li><a class="voce" href="#/cliente/${c.id}">
         <span class="ico" aria-hidden="true">${c.animali.length ? icona(c.animali[0].specie) : "👤"}</span>
@@ -252,12 +386,18 @@ async function paginaClienti() {
         <span class="freccia">›</span></a></li>`).join("")
       : `<li class="vuoto">${clienti.length ? "Nessun risultato." : "Ancora nessun cliente. Crea il primo con “Nuovo cliente”."}</li>`;
   };
-  disegna("");
-  $("#cerca").oninput = (e) => disegna(e.target.value);
+  try { $("#solo-miei").checked = localStorage.getItem("solo-miei") === "1"; } catch { /* niente */ }
+  disegna();
+  $("#cerca").oninput = disegna;
+  $("#solo-miei").onchange = (e) => {
+    try { localStorage.setItem("solo-miei", e.target.checked ? "1" : "0"); } catch { /* niente */ }
+    disegna();
+  };
   $("#b-nuovo").onclick = dialogNuovoCliente;
 }
 
-function dialogNuovoCliente() {
+async function dialogNuovoCliente() {
+  const staff = await elencoStaff();
   const d = apriDialog(`
     <div class="d-testa"><h3>Nuovo cliente</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
     <form id="f-nuovo">
@@ -268,6 +408,7 @@ function dialogNuovoCliente() {
         <label>Nome animale<input name="animale" autocomplete="off"></label>
         <label>Specie<select name="specie"><option>Cane</option><option>Gatto</option><option>Coniglio</option><option>Altro</option></select></label>
       </div>
+      <label>Veterinario di riferimento<select name="vet">${opzioniVeterinari(staff, stato.utente.id)}</select></label>
       <p class="msg" id="msg-nuovo"></p>
       <div class="d-azioni"><button type="button" class="btn" data-chiudi>Annulla</button>
         <button class="btn primario">Crea e genera codice</button></div>
@@ -283,7 +424,9 @@ function dialogNuovoCliente() {
       const r = await chiamaFunzione({ azione: "crea", nome, telefono: f.get("telefono").trim() });
       const animale = f.get("animale").trim();
       if (animale) {
-        const { error } = await sb.from("animali").insert({ cliente_id: r.cliente.id, nome: animale, specie: f.get("specie") });
+        const { error } = await sb.from("animali").insert({
+          cliente_id: r.cliente.id, nome: animale, specie: f.get("specie"), veterinario_id: f.get("vet") || null,
+        });
         if (error) toast("Cliente creato, ma l'animale non è stato salvato", true);
       }
       d.close();
@@ -335,10 +478,12 @@ function mostraCredenziali(cliente, codice, password) {
 
 async function paginaCliente(id) {
   const { data: c, error } = await sb
-    .from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie, razza, foto(count))")
+    .from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie, razza, veterinario_id, foto(count))")
     .eq("id", id).maybeSingle();
   if (error) throw error;
   if (!c) throw new Error("Cliente non trovato");
+  const staff = await elencoStaff();
+  const nomeVet = (vid) => staff.find((s) => s.user_id === vid)?.nome;
 
   mostra(layout(`
     <div class="card">
@@ -354,7 +499,7 @@ async function paginaCliente(id) {
       <li><a class="voce" href="#/animale/${a.id}">
         <span class="ico" aria-hidden="true">${icona(a.specie)}</span>
         <span class="info"><strong>${esc(a.nome)}</strong>
-          <span>${esc([a.specie, a.razza].filter(Boolean).join(" · ") || "—")} · ${a.foto[0]?.count ?? 0} foto</span></span>
+          <span>${esc([a.specie, a.razza].filter(Boolean).join(" · ") || "—")} · ${a.foto[0]?.count ?? 0} foto${a.veterinario_id ? ` · 🩺 ${esc(nomeVet(a.veterinario_id) || "")}` : ""}</span></span>
         <span class="freccia">›</span></a></li>`).join("")
       : `<li class="vuoto">Nessun animale. Aggiungilo qui sotto.</li>`}</ul>
     <form class="card" id="f-animale">
@@ -364,6 +509,7 @@ async function paginaCliente(id) {
         <label>Specie<select name="specie"><option>Cane</option><option>Gatto</option><option>Coniglio</option><option>Altro</option></select></label>
       </div>
       <label>Razza (facoltativa)<input name="razza" autocomplete="off"></label>
+      <label>Veterinario di riferimento<select name="vet">${opzioniVeterinari(staff, stato.utente.id)}</select></label>
       <button class="btn primario">Aggiungi</button>
     </form>`, "#/"));
 
@@ -375,6 +521,7 @@ async function paginaCliente(id) {
     e.submitter.disabled = true;
     const { error } = await sb.from("animali").insert({
       cliente_id: c.id, nome, specie: f.get("specie"), razza: f.get("razza").trim() || null,
+      veterinario_id: f.get("vet") || null,
     });
     if (error) { toast("Errore: " + error.message, true); e.submitter.disabled = false; return; }
     toast(`${nome} aggiunto`);
@@ -501,6 +648,7 @@ async function paginaMieiAnimali() {
     return;
   }
   mostra(layout(`
+    ${cardNotifiche()}
     <div class="riga-titolo"><h2>I tuoi animali</h2></div>
     <ul class="lista">${animali.length ? animali.map((a) => `
       <li><a class="voce" href="#/animale/${a.id}">
@@ -513,9 +661,10 @@ async function paginaMieiAnimali() {
 
 async function paginaAnimale(id) {
   const { data: an, error } = await sb
-    .from("animali").select("id, nome, specie, razza, cliente_id, clienti(nome)").eq("id", id).maybeSingle();
+    .from("animali").select("id, nome, specie, razza, cliente_id, veterinario_id, clienti(nome)").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!an) throw new Error("Animale non trovato");
+  const staff = stato.ruolo === "clinica" ? await elencoStaff() : [];
   const { data: foto, error: e2 } = await sb
     .from("foto").select("*").eq("animale_id", id)
     .order("data_foto", { ascending: false }).order("creato_il", { ascending: false });
@@ -526,11 +675,15 @@ async function paginaAnimale(id) {
   const mia = (f) => clinica || f.caricata_da === stato.utente.id;
 
   mostra(layout(`
+    ${clinica ? "" : cardNotifiche()}
     <div class="card testata-animale">
       <span class="ico" aria-hidden="true">${icona(an.specie)}</span>
       <div><h2>${esc(an.nome)}</h2>
         <span class="tenue piccolo-t">${esc([an.specie, an.razza].filter(Boolean).join(" · "))}${clinica && an.clienti ? ` · ${esc(an.clienti.nome)}` : ""}</span></div>
     </div>
+    ${clinica ? `<div class="card"><label style="margin:0">Veterinario di riferimento
+      <select id="sel-vet">${opzioniVeterinari(staff, an.veterinario_id)}</select></label>
+      <p class="tenue piccolo-t" style="margin:.4rem 0 0">Riceve l'avviso quando il proprietario carica una foto. Se non c'è nessuno, l'avviso va ai responsabili.</p></div>` : ""}
 
     <form class="card" id="f-foto">
       <h3 style="margin-bottom:.8rem">Aggiungi foto</h3>
@@ -565,6 +718,15 @@ async function paginaAnimale(id) {
     ${clinica ? `<div style="margin-top:2rem"><button class="btn pericolo piccolo" id="b-elimina-animale">Elimina ${esc(an.nome)} e le sue foto</button></div>` : ""}
   `, clinica ? `#/cliente/${an.cliente_id}` : "#/"));
 
+  const sv = $("#sel-vet");
+  if (sv) sv.onchange = async () => {
+    sv.disabled = true;
+    const { error } = await sb.from("animali").update({ veterinario_id: sv.value || null }).eq("id", id);
+    sv.disabled = false;
+    if (error) { toast(error.message, true); return; }
+    toast(sv.value ? "Veterinario assegnato" : "Nessun veterinario assegnato");
+  };
+
   // anteprima file scelti
   $("#i-file").onchange = (e) => {
     $("#anteprime").innerHTML = [...e.target.files].slice(0, 12)
@@ -581,6 +743,7 @@ async function paginaAnimale(id) {
     const btn = $("#b-carica");
     btn.disabled = true;
     let ok = 0;
+    let ultima = null;
     for (const [n, file] of files.entries()) {
       btn.textContent = `Caricamento ${n + 1} di ${files.length}…`;
       try {
@@ -588,14 +751,20 @@ async function paginaAnimale(id) {
         const percorso = `${id}/${crypto.randomUUID()}.jpg`;
         const { error: eu } = await sb.storage.from(BUCKET).upload(percorso, blob, { contentType: "image/jpeg" });
         if (eu) throw eu;
-        const { error: ei } = await sb.from("foto").insert({ animale_id: id, percorso, data_foto: data, note });
+        const { data: nuova, error: ei } = await sb.from("foto")
+          .insert({ animale_id: id, percorso, data_foto: data, note }).select("id").single();
         if (ei) { await sb.storage.from(BUCKET).remove([percorso]); throw ei; }
+        ultima = nuova.id;
         ok++;
       } catch (err) {
         toast(`Errore su ${file.name}: ${err.message}`, true);
       }
     }
-    if (ok) { toast(ok === 1 ? "Foto caricata" : `${ok} foto caricate`); paginaAnimale(id); }
+    if (ok) {
+      toast(ok === 1 ? "Foto caricata" : `${ok} foto caricate`);
+      avvisa(ultima, ok);
+      paginaAnimale(id);
+    }
     else { btn.disabled = false; btn.textContent = "Carica"; }
   };
 

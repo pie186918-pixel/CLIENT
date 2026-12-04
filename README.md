@@ -45,3 +45,11 @@ La clinica crea i clienti e i loro animali; clinica e proprietari caricano foto 
 
 Il sito contiene foto e dati dei clienti: va raccolto il loro consenso
 e conviene tenere il progetto Supabase in una regione europea.
+
+## Aggiornamenti
+
+- `supabase/aggiornamento-1-gestione.sql`: ruoli responsabile/veterinario e sezione Gestione.
+- `supabase/aggiornamento-2-notifiche.sql`: veterinario di riferimento e notifiche.
+  Serve anche la funzione `supabase/functions/notifiche/index.ts` (nome: `notifiche`)
+  e i Secrets `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`. La chiave pubblica è anche in `config.js`.
+  Su iPhone le notifiche funzionano solo se il sito è aggiunto alla schermata Home.

@@ -12,3 +12,10 @@ export const NOME_CLINICA = "Clinica Veterinaria";
 
 // Deve essere uguale a EMAIL_DOMINIO nella funzione gestione-clienti
 export const EMAIL_DOMINIO = "clienti.vetgallery.app";
+
+// Nomi delle Edge Functions come appaiono su Supabase
+export const FUNZIONE_GESTIONE = "gestione-clienti-";
+export const FUNZIONE_NOTIFICHE = "notifiche";
+
+// Chiave pubblica per le notifiche (quella privata sta solo nei Secrets di Supabase)
+export const VAPID_PUBLIC_KEY = "BB9mb9qx7VUaIGAdSmJol-vo-62D5Su4F3rJp_RL6GqgTd8J28cdoItZhN4Kndo_TPFQcZt1fqlh_aT-a7Znjy4";
