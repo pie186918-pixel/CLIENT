@@ -5,8 +5,8 @@
 // NON mettere mai qui la chiave "service_role" / "secret".
 // =====================================================================
 
-export const SUPABASE_URL = "INSERISCI_PROJECT_URL";        // es. https://abcdxyz.supabase.co
-export const SUPABASE_ANON_KEY = "INSERISCI_ANON_KEY";      // chiave anon / publishable
+export const SUPABASE_URL = "https://qekkazatmqkrjrfabyvo.supabase.co";
+export const SUPABASE_ANON_KEY = "sb_publishable_x27YjCW4E5I1ymjopBBkew_pKSHzlb2";
 
 export const NOME_CLINICA = "Clinica Veterinaria";
 
