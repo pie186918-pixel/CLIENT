@@ -78,7 +78,7 @@ function apriDialog(html, largo = false) {
 }
 
 async function chiamaFunzione(body) {
-  const { data, error } = await sb.functions.invoke("gestione-clienti", { body });
+  const { data, error } = await sb.functions.invoke("gestione-clienti-", { body });
   if (error) {
     let msg = error.message;
     try { msg = (await error.context.json()).errore || msg; } catch { /* niente */ }
