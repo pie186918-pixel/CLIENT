@@ -49,6 +49,7 @@ function mostra(html) {
     await sb.auth.signOut();
     location.hash = "";
   };
+  collegaInstalla();
   const bn = $("#b-notifiche");
   if (bn) bn.onclick = attivaNotifiche;
   const bp = $("#b-prova-notifiche");
@@ -73,6 +74,66 @@ function chiaveBytes(b64) {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
+// ---------------------------------------------------------------- installazione
+const isAndroid = () => /android/i.test(navigator.userAgent);
+let promptInstalla = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  promptInstalla = e;
+  aggiornaCardInstalla();
+});
+window.addEventListener("appinstalled", () => { promptInstalla = null; $("#card-installa")?.remove(); });
+
+function cardInstalla() {
+  if (standalone() || (!isAndroid() && !isIOS())) return "";
+  try { if (sessionStorage.getItem("installa-nascosta") === "1") return ""; } catch { /* niente */ }
+  return `<div class="card installa" id="card-installa">
+    <button class="chiudi" id="x-installa" aria-label="Nascondi">×</button>
+    <strong>📲 Installa la Galleria</strong>
+    <div id="corpo-installa">${corpoInstalla()}</div></div>`;
+}
+
+function corpoInstalla() {
+  if (isIOS()) {
+    return `<ol class="passi">
+      <li>Apri questa pagina in <b>Safari</b></li>
+      <li>Tocca <b>Condividi</b> <span aria-hidden="true">⬆️</span></li>
+      <li>Scegli <b>Aggiungi alla schermata Home</b></li>
+      <li>Apri la Galleria dall'icona</li></ol>`;
+  }
+  if (promptInstalla) {
+    return `<p class="tenue piccolo-t">Avrai l'icona sul telefono e riceverai le notifiche.</p>
+      <button class="btn primario piccolo" id="b-installa">Installa</button>`;
+  }
+  const intent = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end`;
+  return `<ol class="passi">
+      <li>Apri in Chrome: <a class="btn piccolo" href="${intent}">Apri in Chrome</a></li>
+      <li>Tocca <b>⋮</b> in alto a destra</li>
+      <li>Scegli <b>Installa app</b> (o <b>Aggiungi a schermata Home</b>)</li></ol>`;
+}
+
+function aggiornaCardInstalla() {
+  const c = $("#corpo-installa");
+  if (c) { c.innerHTML = corpoInstalla(); collegaInstalla(); }
+}
+
+function collegaInstalla() {
+  const bi = $("#b-installa");
+  if (bi) bi.onclick = async () => {
+    if (!promptInstalla) return;
+    promptInstalla.prompt();
+    const { outcome } = await promptInstalla.userChoice;
+    promptInstalla = null;
+    if (outcome === "accepted") $("#card-installa")?.remove();
+    else aggiornaCardInstalla();
+  };
+  const xi = $("#x-installa");
+  if (xi) xi.onclick = () => {
+    try { sessionStorage.setItem("installa-nascosta", "1"); } catch { /* niente */ }
+    $("#card-installa")?.remove();
+  };
+}
+
 function cardNotifiche() {
   let nascosta = false;
   try { nascosta = localStorage.getItem("notifiche-nascoste") === "1"; } catch { /* niente */ }
@@ -87,7 +148,7 @@ function cardNotifiche() {
   const chi = stato.ruolo === "clinica" ? "un proprietario carica una foto di un tuo paziente" : "la clinica aggiunge una foto";
   let corpo;
   if (isIOS() && !standalone()) {
-    corpo = `<p style="margin:.3rem 0 0">Su iPhone tocca <b>Condividi</b> → <b>Aggiungi alla schermata Home</b>, poi apri la Galleria dall'icona e attiva qui le notifiche.</p>`;
+    return ""; // su iPhone prima va installata: lo spiega il riquadro "Installa"
   } else if (!pushSupportato()) {
     return "";
   } else {
@@ -374,7 +435,9 @@ function paginaLogin() {
         <p class="msg" id="msg">${esc(stato.msgLogin)}</p>
       </form>
       <p class="nota" id="nota">Codice e password te li consegna la clinica. Se li hai persi, chiedi una nuova password.</p>
+      ${cardInstalla()}
     </main>`;
+  collegaInstalla();
   stato.msgLogin = "";
 
   let tab = "cliente";
@@ -421,7 +484,7 @@ async function paginaClienti() {
   if (error) throw error;
 
   mostra(layout(`
-    ${cardNotifiche()}
+    ${cardInstalla()}${cardNotifiche()}
     <div class="riga-titolo"><h2>Clienti</h2>
       <button class="btn primario" id="b-nuovo">+ Nuovo cliente</button></div>
     <input id="cerca" class="cerca" type="search" placeholder="Cerca cliente, animale o codice…" aria-label="Cerca">
@@ -705,7 +768,7 @@ async function paginaMieiAnimali() {
     return;
   }
   mostra(layout(`
-    ${cardNotifiche()}
+    ${cardInstalla()}${cardNotifiche()}
     <div class="riga-titolo"><h2>I tuoi animali</h2></div>
     <ul class="lista">${animali.length ? animali.map((a) => `
       <li><a class="voce" href="#/animale/${a.id}">
@@ -732,7 +795,7 @@ async function paginaAnimale(id) {
   const mia = (f) => clinica || f.caricata_da === stato.utente.id;
 
   mostra(layout(`
-    ${clinica ? "" : cardNotifiche()}
+    ${cardInstalla()}${clinica ? "" : cardNotifiche()}
     <div class="card testata-animale">
       <span class="ico" aria-hidden="true">${icona(an.specie)}</span>
       <div><h2>${esc(an.nome)}</h2>
