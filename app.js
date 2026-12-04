@@ -151,8 +151,20 @@ async function togliIscrizione() {
 }
 
 async function avvisa(fotoId, quante) {
-  try { await sb.functions.invoke(FUNZIONE_NOTIFICHE, { body: { foto_id: fotoId, quante } }); }
-  catch { /* l'avviso è facoltativo */ }
+  try {
+    const { data, error } = await sb.functions.invoke(FUNZIONE_NOTIFICHE, { body: { foto_id: fotoId, quante } });
+    if (error) {
+      let msg = error.message;
+      try { msg = (await error.context.json()).errore || msg; } catch { /* niente */ }
+      toast("Avviso non inviato: " + msg, true);
+    } else if (data?.inviate > 0) {
+      toast(data.inviate === 1 ? "Avviso inviato" : `Avviso inviato a ${data.inviate} dispositivi`);
+    } else {
+      toast("Nessun dispositivo da avvisare", true);
+    }
+  } catch (err) {
+    toast("Avviso non inviato: " + err.message, true);
+  }
 }
 
 // Elenco dei veterinari (per il menu "Veterinario di riferimento")
