@@ -47,49 +47,55 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const quante = Math.max(1, Math.min(50, Number(body.quante) || 1));
 
-    const { data: foto } = await admin
-      .from("foto")
-      .select("id, caricata_da, autore_ruolo, animale_id, animali(nome, veterinario_id, clienti(nome, user_id))")
-      .eq("id", body.foto_id ?? "")
-      .maybeSingle();
-    // Solo chi ha caricato la foto può far partire l'avviso
-    if (!foto || foto.caricata_da !== ud.user.id) return json({ errore: "Foto non trovata" }, 404);
-
-    // deno-lint-ignore no-explicit-any
-    const animale: any = foto.animali;
-    const nomeAnimale = animale?.nome ?? "il paziente";
-    const parola = quante === 1 ? "una foto" : `${quante} foto`;
     let destinatari: string[] = [];
     let titolo = "";
     let testo = "";
+    let percorso = "./";
+    let tag = "prova";
 
-    if (foto.autore_ruolo === "proprietario") {
-      if (animale?.veterinario_id) {
-        destinatari = [animale.veterinario_id];
-      } else {
-        const { data: resp } = await admin.from("staff").select("user_id").eq("ruolo", "responsabile");
-        destinatari = (resp ?? []).map((r) => r.user_id);
-      }
-      titolo = `Nuova foto di ${nomeAnimale}`;
-      testo = `${animale?.clienti?.nome ?? "Il proprietario"} ha caricato ${parola}.`;
+    if (body.prova) {
+      // Notifica di prova: solo ai dispositivi di chi la chiede
+      destinatari = [ud.user.id];
+      titolo = "Prova notifiche";
+      testo = "Se vedi questo messaggio, le notifiche funzionano.";
     } else {
-      if (animale?.clienti?.user_id) destinatari = [animale.clienti.user_id];
+      const { data: foto } = await admin
+        .from("foto")
+        .select("id, caricata_da, autore_ruolo, animale_id, animali(nome, veterinario_id, clienti(nome, user_id))")
+        .eq("id", body.foto_id ?? "")
+        .maybeSingle();
+      // Solo chi ha caricato la foto può far partire l'avviso
+      if (!foto || foto.caricata_da !== ud.user.id) return json({ errore: "Foto non trovata" }, 404);
+
+      // deno-lint-ignore no-explicit-any
+      const animale: any = foto.animali;
+      const nomeAnimale = animale?.nome ?? "il paziente";
+      const parola = quante === 1 ? "una foto" : `${quante} foto`;
       titolo = `Nuova foto di ${nomeAnimale}`;
-      testo = `La clinica ha aggiunto ${parola}.`;
+      percorso = `./#/animale/${foto.animale_id}`;
+      tag = `animale-${foto.animale_id}`;
+
+      if (foto.autore_ruolo === "proprietario") {
+        if (animale?.veterinario_id) {
+          destinatari = [animale.veterinario_id];
+        } else {
+          const { data: resp } = await admin.from("staff").select("user_id").eq("ruolo", "responsabile");
+          destinatari = (resp ?? []).map((r) => r.user_id);
+        }
+        testo = `${animale?.clienti?.nome ?? "Il proprietario"} ha caricato ${parola}.`;
+      } else {
+        if (animale?.clienti?.user_id) destinatari = [animale.clienti.user_id];
+        testo = `La clinica ha aggiunto ${parola}.`;
+      }
+      destinatari = destinatari.filter((id) => id && id !== ud.user.id);
     }
 
-    destinatari = destinatari.filter((id) => id && id !== ud.user.id);
     if (!destinatari.length) return json({ inviate: 0, destinatari: 0, dispositivi: 0, errori: [] });
 
     const { data: iscrizioni } = await admin
       .from("notifiche_push").select("id, iscrizione").in("user_id", destinatari);
 
-    const payload = JSON.stringify({
-      titolo,
-      testo,
-      percorso: `./#/animale/${foto.animale_id}`,
-      tag: `animale-${foto.animale_id}`,
-    });
+    const payload = JSON.stringify({ titolo, testo, percorso, tag });
 
     let inviate = 0;
     const errori: string[] = [];

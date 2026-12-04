@@ -6,14 +6,15 @@ self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { testo: e.data ? e.data.text() : "" }; }
   const url = new URL(d.percorso || "./", self.registration.scope).href;
-  e.waitUntil(self.registration.showNotification(d.titolo || "Nuova foto", {
-    body: d.testo || "",
-    icon: "icona-192.png",
-    badge: "icona-192.png",
-    tag: d.tag,
-    renotify: !!d.tag,
-    data: { url },
-  }));
+  const titolo = d.titolo || "Nuova foto";
+  e.waitUntil(
+    self.registration.showNotification(titolo, {
+      body: d.testo || "",
+      icon: "icona-192.png",
+      tag: d.tag || undefined,
+      data: { url },
+    }).catch(() => self.registration.showNotification(titolo, { body: d.testo || "", data: { url } })),
+  );
 });
 
 self.addEventListener("notificationclick", (e) => {

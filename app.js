@@ -51,6 +51,8 @@ function mostra(html) {
   };
   const bn = $("#b-notifiche");
   if (bn) bn.onclick = attivaNotifiche;
+  const bp = $("#b-prova-notifiche");
+  if (bp) bp.onclick = provaNotifiche;
   const xn = $("#x-notifiche");
   if (xn) xn.onclick = () => {
     try { localStorage.setItem("notifiche-nascoste", "1"); } catch { /* niente */ }
@@ -75,7 +77,12 @@ function cardNotifiche() {
   let nascosta = false;
   try { nascosta = localStorage.getItem("notifiche-nascoste") === "1"; } catch { /* niente */ }
   if (nascosta) return "";
-  if (pushSupportato() && Notification.permission === "granted") return "";
+  if (pushSupportato() && Notification.permission === "granted") {
+    return `<div class="card" id="card-notifiche" style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.7rem 1rem">
+      <span style="flex:1">🔔 Notifiche attive su questo dispositivo</span>
+      <button class="btn piccolo" id="b-prova-notifiche">Prova</button>
+      <button class="chiudi" id="x-notifiche" aria-label="Nascondi">×</button></div>`;
+  }
   if (pushSupportato() && Notification.permission === "denied") return "";
   const chi = stato.ruolo === "clinica" ? "un proprietario carica una foto di un tuo paziente" : "la clinica aggiunge una foto";
   let corpo;
@@ -148,6 +155,38 @@ async function togliIscrizione() {
       await sub.unsubscribe();
     }
   } catch { /* niente */ }
+}
+
+// Due prove: 1) il telefono sa mostrare una notifica? 2) arriva quella spedita da Supabase?
+async function provaNotifiche(e) {
+  const btn = e.target;
+  btn.disabled = true;
+  try {
+    const reg = await registraSW();
+    await navigator.serviceWorker.ready;
+    await reg.showNotification("Prova 1 di 2", {
+      body: "Questa notifica è creata dal telefono stesso.", icon: "icona-192.png", tag: "prova-locale",
+    });
+    await salvaIscrizione(reg);
+    const { data, error } = await sb.functions.invoke(FUNZIONE_NOTIFICHE, { body: { prova: true } });
+    if (error) {
+      let msg = error.message;
+      try { msg = (await error.context.json()).errore || msg; } catch { /* niente */ }
+      throw new Error(msg);
+    }
+    if (data?.inviate > 0) {
+      toast(`Prova 2 spedita a ${data.inviate} dispositiv${data.inviate === 1 ? "o" : "i"}: deve arrivare tra pochi secondi`);
+    } else if (data?.errori?.length) {
+      toast("Prova 2 non consegnata: " + data.errori[0], true);
+    } else if (data && !("destinatari" in data)) {
+      toast("La funzione notifiche su Supabase va aggiornata", true);
+    } else {
+      toast("Nessun dispositivo iscritto per questo account", true);
+    }
+  } catch (err) {
+    toast("Prova non riuscita: " + err.message, true);
+  }
+  btn.disabled = false;
 }
 
 async function avvisa(fotoId, quante) {
