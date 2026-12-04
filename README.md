@@ -1,0 +1,47 @@
+# Galleria pazienti
+
+Sito per seguire nel tempo la guarigione delle ferite dei pazienti della clinica.
+La clinica crea i clienti e i loro animali; clinica e proprietari caricano foto con data e note.
+
+## Come funziona
+
+- **Clinica**: entra con email e password. Crea i clienti, genera codice e password,
+  aggiunge gli animali, carica ed elimina foto, rigenera le password perse.
+- **Proprietario**: entra con *codice cliente* (es. `K7M4-Q2XP`) e password.
+  Vede solo i propri animali e può caricare foto.
+- Ogni foto ha data, note, "giorno N" dal primo controllo e chi l'ha caricata.
+  Si possono confrontare due foto affiancate.
+- Le foto vengono ridimensionate prima del caricamento e restano private
+  (si vedono solo con link temporanei, solo da chi ne ha diritto).
+
+## File
+
+| File | Cosa contiene |
+|---|---|
+| `index.html`, `style.css`, `app.js` | Il sito |
+| `config.js` | Indirizzo e chiave pubblica di Supabase da compilare |
+| `supabase/schema.sql` | Tabelle, permessi e spazio foto |
+| `supabase/functions/gestione-clienti/index.ts` | Crea clienti, genera e resetta password |
+
+## Messa in funzione
+
+1. Crea un progetto su [Supabase](https://supabase.com) (regione Europa).
+2. **SQL Editor** → incolla `supabase/schema.sql` → **Run**.
+3. **Edge Functions** → nuova funzione da editor chiamata `gestione-clienti`
+   → incolla `supabase/functions/gestione-clienti/index.ts` → **Deploy**.
+4. **Authentication → Users → Add user**: crea il tuo account (spunta la conferma automatica),
+   poi nel SQL Editor esegui:
+   ```sql
+   insert into public.staff (user_id, nome)
+   select id, 'Il tuo nome' from auth.users where email = 'tua@email.it';
+   ```
+5. **Authentication → Sign In / Providers**: disattiva le nuove registrazioni
+   (*Allow new users to sign up*), così solo la clinica crea gli account.
+6. **Project Settings → API**: copia *Project URL* e chiave *anon/publishable* in `config.js`.
+   Non usare mai la chiave *service_role/secret* nel sito.
+7. GitHub → **Settings → Pages** → pubblica dal branch `main`, cartella principale.
+
+## Privacy
+
+Il sito contiene foto e dati dei clienti: va raccolto il loro consenso
+e conviene tenere il progetto Supabase in una regione europea.

@@ -1,0 +1,579 @@
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import { SUPABASE_URL, SUPABASE_ANON_KEY, NOME_CLINICA, EMAIL_DOMINIO } from "./config.js";
+
+const app = document.getElementById("app");
+const configurato = /^https:\/\//.test(SUPABASE_URL) && !SUPABASE_ANON_KEY.includes("INSERISCI");
+const sb = configurato ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+const BUCKET = "foto";
+
+const stato = { utente: null, ruolo: null, cliente: null, nome: "", msgLogin: "" };
+
+// ---------------------------------------------------------------- utilità
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+function oggi() {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+}
+const fmtData = (s) => new Date(s + "T12:00:00")
+  .toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" });
+const giorniTra = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
+const icona = (specie) => ({ cane: "🐕", gatto: "🐈", coniglio: "🐇", uccello: "🦜", cavallo: "🐎" }[(specie || "").toLowerCase()] || "🐾");
+
+function normalizzaCodice(s) {
+  const c = String(s).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c;
+}
+
+let timerToast;
+function toast(msg, errore = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "visibile" + (errore ? " errore" : "");
+  clearTimeout(timerToast);
+  timerToast = setTimeout(() => (t.className = ""), 3200);
+}
+
+function mostra(html) {
+  app.innerHTML = html;
+  const esci = $("#b-esci");
+  if (esci) esci.onclick = async () => { await sb.auth.signOut(); location.hash = ""; };
+  window.scrollTo(0, 0);
+}
+
+function layout(contenuto, indietro) {
+  const sotto = stato.ruolo === "clinica"
+    ? `Area clinica${stato.nome ? " · " + esc(stato.nome) : ""}`
+    : esc(stato.cliente?.nome || "");
+  return `
+    <header class="top"><div class="top-in">
+      ${indietro
+        ? `<a class="indietro" href="${indietro}" aria-label="Indietro">←</a>`
+        : `<span class="logo-s" aria-hidden="true">🐾</span>`}
+      <div class="top-tit"><strong>${esc(NOME_CLINICA)}</strong><span>${sotto}</span></div>
+      <button class="btn piccolo" id="b-esci">Esci</button>
+    </div></header>
+    <main class="contenuto">${contenuto}</main>`;
+}
+
+function apriDialog(html, largo = false) {
+  const d = document.createElement("dialog");
+  d.className = "dialog" + (largo ? " largo" : "");
+  d.innerHTML = `<div class="d-corpo">${html}</div>`;
+  document.body.append(d);
+  d.addEventListener("close", () => d.remove());
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
+  d.showModal();
+  return d;
+}
+
+async function chiamaFunzione(body) {
+  const { data, error } = await sb.functions.invoke("gestione-clienti", { body });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await error.context.json()).errore || msg; } catch { /* niente */ }
+    throw new Error(msg);
+  }
+  return data;
+}
+
+async function urlFirmati(percorsi) {
+  if (!percorsi.length) return {};
+  const { data, error } = await sb.storage.from(BUCKET).createSignedUrls(percorsi, 3600);
+  if (error) throw error;
+  return Object.fromEntries(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
+}
+
+async function comprimi(file, max = 1600, qualita = 0.85) {
+  let img;
+  try {
+    img = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    img = await new Promise((ok, ko) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => ko(new Error(`Formato non supportato: ${file.name}`));
+      i.src = URL.createObjectURL(file);
+    });
+  }
+  const s = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * s);
+  c.height = Math.round(img.height * s);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((ok, ko) =>
+    c.toBlob((b) => (b ? ok(b) : ko(new Error("Compressione non riuscita"))), "image/jpeg", qualita));
+}
+
+// ---------------------------------------------------------------- avvio
+async function avvio() {
+  document.title = `${NOME_CLINICA} · Galleria`;
+  if (!configurato) return paginaConfig();
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) await caricaRuolo(session.user);
+  sb.auth.onAuthStateChange((evento) => {
+    if (evento === "SIGNED_OUT") {
+      Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "" });
+      router();
+    }
+  });
+  window.addEventListener("hashchange", router);
+  router();
+}
+
+async function caricaRuolo(user) {
+  const { data: st } = await sb.from("staff").select("nome").eq("user_id", user.id).maybeSingle();
+  if (st) { Object.assign(stato, { utente: user, ruolo: "clinica", nome: st.nome }); return true; }
+  const { data: cl } = await sb.from("clienti").select("id, nome, codice").eq("user_id", user.id).maybeSingle();
+  if (cl) { Object.assign(stato, { utente: user, ruolo: "cliente", cliente: cl }); return true; }
+  stato.msgLogin = "Questo account non è collegato a nessun cliente.";
+  await sb.auth.signOut();
+  return false;
+}
+
+async function router() {
+  if (!stato.utente) return paginaLogin();
+  const [, sezione, id] = (location.hash.slice(1) || "/").split("/");
+  try {
+    if (sezione === "animale" && id) return await paginaAnimale(id);
+    if (sezione === "cliente" && id && stato.ruolo === "clinica") return await paginaCliente(id);
+    return stato.ruolo === "clinica" ? await paginaClienti() : await paginaMieiAnimali();
+  } catch (e) {
+    mostra(layout(`<div class="card errore">Qualcosa è andato storto: ${esc(e.message)}</div>
+      <a class="btn" href="#/">Torna all'inizio</a>`));
+  }
+}
+
+// ---------------------------------------------------------------- pagine
+function paginaConfig() {
+  app.innerHTML = `<main class="login"><div class="logo">🛠️</div><h1>Quasi pronto</h1>
+    <div class="card" style="margin-top:1.5rem">
+      <p>Il sito non è ancora collegato al database.</p>
+      <p class="tenue">Apri <span class="codice">config.js</span> e inserisci l'indirizzo del progetto Supabase e la chiave anon (le trovi in Project Settings → API).</p>
+    </div></main>`;
+}
+
+function paginaLogin() {
+  app.innerHTML = `
+    <main class="login">
+      <div class="logo" aria-hidden="true">🐾</div>
+      <h1>${esc(NOME_CLINICA)}</h1>
+      <p class="sub">Galleria foto dei pazienti</p>
+      <div class="tabs" role="tablist">
+        <button class="tab attiva" data-tab="cliente" role="tab">Proprietario</button>
+        <button class="tab" data-tab="clinica" role="tab">Clinica</button>
+      </div>
+      <form id="f-login" class="card" novalidate>
+        <label><span id="l-user">Codice cliente</span>
+          <input id="i-user" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="Es. K7M4-Q2XP" required>
+        </label>
+        <label>Password
+          <input id="i-pass" type="password" autocomplete="current-password" required>
+        </label>
+        <button class="btn primario pieno" type="submit">Entra</button>
+        <p class="msg" id="msg">${esc(stato.msgLogin)}</p>
+      </form>
+      <p class="nota" id="nota">Codice e password te li consegna la clinica. Se li hai persi, chiedi una nuova password.</p>
+    </main>`;
+  stato.msgLogin = "";
+
+  let tab = "cliente";
+  const user = $("#i-user");
+  $$(".tab").forEach((b) => (b.onclick = () => {
+    tab = b.dataset.tab;
+    $$(".tab").forEach((x) => x.classList.toggle("attiva", x === b));
+    const clinica = tab === "clinica";
+    $("#l-user").textContent = clinica ? "Email" : "Codice cliente";
+    user.type = clinica ? "email" : "text";
+    user.placeholder = clinica ? "nome@clinica.it" : "Es. K7M4-Q2XP";
+    user.autocapitalize = clinica ? "off" : "characters";
+    $("#nota").textContent = clinica
+      ? "Accesso riservato al personale della clinica."
+      : "Codice e password te li consegna la clinica. Se li hai persi, chiedi una nuova password.";
+    $("#msg").textContent = "";
+    user.focus();
+  }));
+
+  $("#f-login").onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = $("#msg");
+    const valore = user.value.trim();
+    const password = $("#i-pass").value;
+    if (!valore || !password) { msg.textContent = "Compila entrambi i campi."; return; }
+    const email = tab === "cliente" ? `${normalizzaCodice(valore).toLowerCase()}@${EMAIL_DOMINIO}` : valore;
+    const btn = e.submitter || $("#f-login button");
+    btn.disabled = true; btn.textContent = "Accesso…"; msg.textContent = "";
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) {
+      btn.disabled = false; btn.textContent = "Entra";
+      msg.textContent = error.status === 429
+        ? "Troppi tentativi. Aspetta qualche minuto e riprova."
+        : tab === "cliente" ? "Codice o password non corretti." : "Email o password non corrette.";
+      return;
+    }
+    if (await caricaRuolo(data.user)) { location.hash = "#/"; router(); }
+  };
+}
+
+async function paginaClienti() {
+  const { data: clienti, error } = await sb
+    .from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie)").order("nome");
+  if (error) throw error;
+
+  mostra(layout(`
+    <div class="riga-titolo"><h2>Clienti</h2>
+      <button class="btn primario" id="b-nuovo">+ Nuovo cliente</button></div>
+    <input id="cerca" class="cerca" type="search" placeholder="Cerca cliente, animale o codice…" aria-label="Cerca">
+    <ul class="lista" id="lista"></ul>`));
+
+  const disegna = (q) => {
+    q = q.trim().toLowerCase();
+    const trovati = clienti.filter((c) => !q || [c.nome, c.codice, c.telefono, ...c.animali.map((a) => a.nome)]
+      .some((v) => (v || "").toLowerCase().includes(q)));
+    $("#lista").innerHTML = trovati.length ? trovati.map((c) => `
+      <li><a class="voce" href="#/cliente/${c.id}">
+        <span class="ico" aria-hidden="true">${c.animali.length ? icona(c.animali[0].specie) : "👤"}</span>
+        <span class="info"><strong>${esc(c.nome)}</strong>
+          <span><span class="codice">${esc(c.codice)}</span> · ${c.animali.length ? esc(c.animali.map((a) => a.nome).join(", ")) : "nessun animale"}</span></span>
+        <span class="freccia">›</span></a></li>`).join("")
+      : `<li class="vuoto">${clienti.length ? "Nessun risultato." : "Ancora nessun cliente. Crea il primo con “Nuovo cliente”."}</li>`;
+  };
+  disegna("");
+  $("#cerca").oninput = (e) => disegna(e.target.value);
+  $("#b-nuovo").onclick = dialogNuovoCliente;
+}
+
+function dialogNuovoCliente() {
+  const d = apriDialog(`
+    <div class="d-testa"><h3>Nuovo cliente</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+    <form id="f-nuovo">
+      <label>Nome e cognome del proprietario<input name="nome" required autocomplete="off"></label>
+      <label>Telefono (facoltativo)<input name="telefono" type="tel" autocomplete="off" placeholder="Per inviare i dati su WhatsApp"></label>
+      <p class="tenue piccolo-t" style="margin:.2rem 0 .8rem">Primo animale (puoi aggiungerne altri dopo)</p>
+      <div class="due">
+        <label>Nome animale<input name="animale" autocomplete="off"></label>
+        <label>Specie<select name="specie"><option>Cane</option><option>Gatto</option><option>Coniglio</option><option>Altro</option></select></label>
+      </div>
+      <p class="msg" id="msg-nuovo"></p>
+      <div class="d-azioni"><button type="button" class="btn" data-chiudi>Annulla</button>
+        <button class="btn primario">Crea e genera codice</button></div>
+    </form>`);
+  $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
+  $("#f-nuovo", d).onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const nome = f.get("nome").trim();
+    if (!nome) { $("#msg-nuovo", d).textContent = "Inserisci il nome del cliente."; return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = "Creazione…";
+    try {
+      const r = await chiamaFunzione({ azione: "crea", nome, telefono: f.get("telefono").trim() });
+      const animale = f.get("animale").trim();
+      if (animale) {
+        const { error } = await sb.from("animali").insert({ cliente_id: r.cliente.id, nome: animale, specie: f.get("specie") });
+        if (error) toast("Cliente creato, ma l'animale non è stato salvato", true);
+      }
+      d.close();
+      location.hash = `#/cliente/${r.cliente.id}`;
+      mostraCredenziali(r.cliente, r.codice, r.password);
+    } catch (err) {
+      $("#msg-nuovo", d).textContent = err.message;
+      btn.disabled = false; btn.textContent = "Crea e genera codice";
+    }
+  };
+}
+
+function mostraCredenziali(cliente, codice, password) {
+  const sito = location.origin + location.pathname;
+  const testo = `Ciao ${cliente.nome}! Ecco i tuoi dati per la galleria foto di ${NOME_CLINICA}:\n\n` +
+    `Sito: ${sito}\nCodice cliente: ${codice}\nPassword: ${password}\n\nConservali, ti serviranno per vedere e caricare le foto.`;
+  let tel = (cliente.telefono || "").replace(/\D/g, "").replace(/^00/, "");
+  if (tel && !tel.startsWith("39") && tel.length <= 10) tel = "39" + tel;
+  const wa = `https://wa.me/${tel}?text=${encodeURIComponent(testo)}`;
+
+  const d = apriDialog(`
+    <div class="d-testa"><h3>Dati di accesso · ${esc(cliente.nome)}</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+    <div class="credenziali">
+      <div><span>Codice cliente</span><span class="codice">${esc(codice)}</span></div>
+      <div><span>Password</span><span class="codice">${esc(password)}</span></div>
+    </div>
+    <p class="avviso">La password si vede solo adesso. Consegnala ora al cliente: se la perde, basterà generarne una nuova.</p>
+    <div class="d-azioni">
+      <button class="btn" id="b-copia">Copia</button>
+      <button class="btn" id="b-stampa">Stampa</button>
+      <a class="btn primario" href="${wa}" target="_blank" rel="noopener">Invia su WhatsApp</a>
+    </div>`);
+  $("#b-copia", d).onclick = async () => {
+    try { await navigator.clipboard.writeText(testo); toast("Copiato"); } catch { toast("Copia non riuscita", true); }
+  };
+  $("#b-stampa", d).onclick = () => {
+    const w = window.open("", "_blank");
+    if (!w) return toast("Consenti le finestre pop-up per stampare", true);
+    w.document.write(`<!doctype html><meta charset="utf-8"><title>Accesso galleria</title>
+      <body style="font:18px/1.6 system-ui,sans-serif;padding:40px;max-width:600px">
+      <h2>${esc(NOME_CLINICA)} · Galleria foto</h2><p>Gentile ${esc(cliente.nome)}, ecco i suoi dati di accesso:</p>
+      <p>Sito: <b>${esc(sito)}</b><br>Codice cliente: <b style="font-family:monospace;font-size:22px">${esc(codice)}</b><br>
+      Password: <b style="font-family:monospace;font-size:22px">${esc(password)}</b></p>
+      <p style="color:#555">Conservi questo foglio. Se perde la password, la clinica gliene darà una nuova.</p>
+      <script>window.onload=()=>window.print()<\/script></body>`);
+    w.document.close();
+  };
+}
+
+async function paginaCliente(id) {
+  const { data: c, error } = await sb
+    .from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie, razza, foto(count))")
+    .eq("id", id).maybeSingle();
+  if (error) throw error;
+  if (!c) throw new Error("Cliente non trovato");
+
+  mostra(layout(`
+    <div class="card">
+      <div class="riga-titolo" style="margin-bottom:.4rem"><h2>${esc(c.nome)}</h2></div>
+      <p class="tenue" style="margin:0 0 1rem">Codice <span class="codice">${esc(c.codice)}</span>${c.telefono ? ` · ${esc(c.telefono)}` : ""}</p>
+      <div class="azioni">
+        <button class="btn piccolo" id="b-reset">Nuova password</button>
+        <button class="btn piccolo pericolo" id="b-elimina">Elimina cliente</button>
+      </div>
+    </div>
+    <div class="riga-titolo"><h3>Animali</h3></div>
+    <ul class="lista" style="margin-bottom:1rem">${c.animali.length ? c.animali.map((a) => `
+      <li><a class="voce" href="#/animale/${a.id}">
+        <span class="ico" aria-hidden="true">${icona(a.specie)}</span>
+        <span class="info"><strong>${esc(a.nome)}</strong>
+          <span>${esc([a.specie, a.razza].filter(Boolean).join(" · ") || "—")} · ${a.foto[0]?.count ?? 0} foto</span></span>
+        <span class="freccia">›</span></a></li>`).join("")
+      : `<li class="vuoto">Nessun animale. Aggiungilo qui sotto.</li>`}</ul>
+    <form class="card" id="f-animale">
+      <h3 style="margin-bottom:.8rem">Aggiungi animale</h3>
+      <div class="due">
+        <label>Nome<input name="nome" required autocomplete="off"></label>
+        <label>Specie<select name="specie"><option>Cane</option><option>Gatto</option><option>Coniglio</option><option>Altro</option></select></label>
+      </div>
+      <label>Razza (facoltativa)<input name="razza" autocomplete="off"></label>
+      <button class="btn primario">Aggiungi</button>
+    </form>`, "#/"));
+
+  $("#f-animale").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const nome = f.get("nome").trim();
+    if (!nome) return;
+    e.submitter.disabled = true;
+    const { error } = await sb.from("animali").insert({
+      cliente_id: c.id, nome, specie: f.get("specie"), razza: f.get("razza").trim() || null,
+    });
+    if (error) { toast("Errore: " + error.message, true); e.submitter.disabled = false; return; }
+    toast(`${nome} aggiunto`);
+    paginaCliente(id);
+  };
+
+  $("#b-reset").onclick = async (e) => {
+    if (!confirm(`Generare una nuova password per ${c.nome}? Quella vecchia smetterà di funzionare.`)) return;
+    e.target.disabled = true;
+    try {
+      const r = await chiamaFunzione({ azione: "reset", cliente_id: c.id });
+      mostraCredenziali(c, r.codice, r.password);
+    } catch (err) { toast(err.message, true); }
+    e.target.disabled = false;
+  };
+
+  $("#b-elimina").onclick = async (e) => {
+    if (!confirm(`Eliminare ${c.nome}, tutti i suoi animali e tutte le foto?\n\nNon si può annullare.`)) return;
+    e.target.disabled = true;
+    try {
+      await chiamaFunzione({ azione: "elimina", cliente_id: c.id });
+      toast("Cliente eliminato");
+      location.hash = "#/";
+    } catch (err) { toast(err.message, true); e.target.disabled = false; }
+  };
+}
+
+async function paginaMieiAnimali() {
+  const { data: animali, error } = await sb
+    .from("animali").select("id, nome, specie, razza, foto(count)").order("nome");
+  if (error) throw error;
+  if (animali.length === 1 && !sessionStorage.getItem("visto-elenco")) {
+    sessionStorage.setItem("visto-elenco", "1");
+    location.hash = `#/animale/${animali[0].id}`;
+    return;
+  }
+  mostra(layout(`
+    <div class="riga-titolo"><h2>I tuoi animali</h2></div>
+    <ul class="lista">${animali.length ? animali.map((a) => `
+      <li><a class="voce" href="#/animale/${a.id}">
+        <span class="ico" aria-hidden="true">${icona(a.specie)}</span>
+        <span class="info"><strong>${esc(a.nome)}</strong>
+          <span>${a.foto[0]?.count ?? 0} foto</span></span>
+        <span class="freccia">›</span></a></li>`).join("")
+      : `<li class="vuoto">La clinica non ha ancora aggiunto i tuoi animali.</li>`}</ul>`));
+}
+
+async function paginaAnimale(id) {
+  const { data: an, error } = await sb
+    .from("animali").select("id, nome, specie, razza, cliente_id, clienti(nome)").eq("id", id).maybeSingle();
+  if (error) throw error;
+  if (!an) throw new Error("Animale non trovato");
+  const { data: foto, error: e2 } = await sb
+    .from("foto").select("*").eq("animale_id", id)
+    .order("data_foto", { ascending: false }).order("creato_il", { ascending: false });
+  if (e2) throw e2;
+  const url = await urlFirmati(foto.map((f) => f.percorso));
+  const primo = foto.length ? foto.reduce((m, f) => (f.data_foto < m ? f.data_foto : m), foto[0].data_foto) : null;
+  const clinica = stato.ruolo === "clinica";
+  const mia = (f) => clinica || f.caricata_da === stato.utente.id;
+
+  mostra(layout(`
+    <div class="card testata-animale">
+      <span class="ico" aria-hidden="true">${icona(an.specie)}</span>
+      <div><h2>${esc(an.nome)}</h2>
+        <span class="tenue piccolo-t">${esc([an.specie, an.razza].filter(Boolean).join(" · "))}${clinica && an.clienti ? ` · ${esc(an.clienti.nome)}` : ""}</span></div>
+    </div>
+
+    <form class="card" id="f-foto">
+      <h3 style="margin-bottom:.8rem">Aggiungi foto</h3>
+      <label>Foto<input id="i-file" type="file" accept="image/*" multiple required></label>
+      <div class="anteprime" id="anteprime"></div>
+      <p class="consiglio">📏 Consiglio: metti una moneta o un righello accanto alla ferita, con la stessa luce e la stessa distanza ogni volta. Così il confronto tra le foto è affidabile.</p>
+      <label>Data della foto<input id="i-data" type="date" value="${oggi()}" max="${oggi()}" required></label>
+      <label>Note e dettagli (facoltativo)<textarea id="i-note" placeholder="Es. arrossamento ridotto, punti tolti, medicazione cambiata…"></textarea></label>
+      <button class="btn primario pieno" id="b-carica">Carica</button>
+    </form>
+
+    <div class="riga-titolo"><h3>Andamento · ${foto.length} foto</h3>
+      ${foto.length >= 2 ? `<button class="btn piccolo" id="b-confronta">Confronta due foto</button>` : ""}</div>
+    <div id="galleria">
+      <div class="barra-confronto">Tocca due foto da confrontare</div>
+      <div class="timeline">${foto.length ? foto.map((f, i) => `
+        <article class="foto-card" data-i="${i}">
+          <span class="spunta" aria-hidden="true">✓</span>
+          ${url[f.percorso] ? `<img src="${url[f.percorso]}" alt="Foto del ${fmtData(f.data_foto)}" loading="lazy">` : `<p class="vuoto">Immagine non disponibile</p>`}
+          <div class="foto-corpo">
+            <div class="foto-riga">
+              <strong>${fmtData(f.data_foto)}</strong>
+              <span class="giorno">Giorno ${giorniTra(primo, f.data_foto)}</span>
+              <span class="badge ${f.autore_ruolo === "clinica" ? "clinica" : "proprietario"}">${f.autore_ruolo === "clinica" ? "Clinica" : "Proprietario"}</span>
+            </div>
+            ${f.note ? `<p class="foto-note">${esc(f.note)}</p>` : ""}
+            ${mia(f) ? `<div class="azioni" style="margin-top:.7rem"><button class="btn piccolo pericolo" data-elimina="${i}">Elimina</button></div>` : ""}
+          </div>
+        </article>`).join("")
+      : `<div class="vuoto card">Nessuna foto ancora. Carica la prima qui sopra.</div>`}</div>
+    </div>
+    ${clinica ? `<div style="margin-top:2rem"><button class="btn pericolo piccolo" id="b-elimina-animale">Elimina ${esc(an.nome)} e le sue foto</button></div>` : ""}
+  `, clinica ? `#/cliente/${an.cliente_id}` : "#/"));
+
+  // anteprima file scelti
+  $("#i-file").onchange = (e) => {
+    $("#anteprime").innerHTML = [...e.target.files].slice(0, 12)
+      .map((f) => `<img src="${URL.createObjectURL(f)}" alt="">`).join("");
+  };
+
+  // caricamento
+  $("#f-foto").onsubmit = async (e) => {
+    e.preventDefault();
+    const files = [...$("#i-file").files];
+    if (!files.length) return toast("Scegli almeno una foto", true);
+    const data = $("#i-data").value || oggi();
+    const note = $("#i-note").value.trim() || null;
+    const btn = $("#b-carica");
+    btn.disabled = true;
+    let ok = 0;
+    for (const [n, file] of files.entries()) {
+      btn.textContent = `Caricamento ${n + 1} di ${files.length}…`;
+      try {
+        const blob = await comprimi(file);
+        const percorso = `${id}/${crypto.randomUUID()}.jpg`;
+        const { error: eu } = await sb.storage.from(BUCKET).upload(percorso, blob, { contentType: "image/jpeg" });
+        if (eu) throw eu;
+        const { error: ei } = await sb.from("foto").insert({ animale_id: id, percorso, data_foto: data, note });
+        if (ei) { await sb.storage.from(BUCKET).remove([percorso]); throw ei; }
+        ok++;
+      } catch (err) {
+        toast(`Errore su ${file.name}: ${err.message}`, true);
+      }
+    }
+    if (ok) { toast(ok === 1 ? "Foto caricata" : `${ok} foto caricate`); paginaAnimale(id); }
+    else { btn.disabled = false; btn.textContent = "Carica"; }
+  };
+
+  // elimina foto
+  $$("[data-elimina]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    const f = foto[+b.dataset.elimina];
+    if (!confirm(`Eliminare la foto del ${fmtData(f.data_foto)}?`)) return;
+    b.disabled = true;
+    const { error } = await sb.from("foto").delete().eq("id", f.id);
+    if (error) { toast(error.message, true); b.disabled = false; return; }
+    await sb.storage.from(BUCKET).remove([f.percorso]);
+    toast("Foto eliminata");
+    paginaAnimale(id);
+  }));
+
+  // zoom e confronto
+  const galleria = $("#galleria");
+  let confronto = false;
+  let scelte = [];
+  const azzera = () => {
+    confronto = false; scelte = [];
+    galleria.classList.remove("confronto-attivo");
+    $$(".foto-card", galleria).forEach((c) => c.classList.remove("selez"));
+    const b = $("#b-confronta");
+    if (b) { b.classList.remove("attivo"); b.textContent = "Confronta due foto"; }
+  };
+  const bc = $("#b-confronta");
+  if (bc) bc.onclick = () => {
+    if (confronto) return azzera();
+    confronto = true;
+    galleria.classList.add("confronto-attivo");
+    bc.classList.add("attivo"); bc.textContent = "Annulla confronto";
+  };
+
+  $$(".foto-card img", galleria).forEach((img) => (img.onclick = () => {
+    const card = img.closest(".foto-card");
+    const i = +card.dataset.i;
+    const f = foto[i];
+    if (!confronto) {
+      apriDialog(`
+        <div class="d-testa"><h3>${fmtData(f.data_foto)} · giorno ${giorniTra(primo, f.data_foto)}</h3>
+          <button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+        <div class="zoom"><img src="${img.src}" alt=""></div>
+        ${f.note ? `<p class="foto-note">${esc(f.note)}</p>` : ""}`, true);
+      return;
+    }
+    if (scelte.includes(i)) { scelte = scelte.filter((x) => x !== i); card.classList.remove("selez"); return; }
+    scelte.push(i); card.classList.add("selez");
+    if (scelte.length === 2) {
+      const [a, b] = scelte.map((x) => foto[x]).sort((x, y) => (x.data_foto < y.data_foto ? -1 : 1));
+      const diff = giorniTra(a.data_foto, b.data_foto);
+      apriDialog(`
+        <div class="d-testa"><h3>Confronto · ${diff === 0 ? "stesso giorno" : `${diff} ${diff === 1 ? "giorno" : "giorni"} di distanza`}</h3>
+          <button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+        <div class="confronto">
+          ${[a, b].map((f) => `<figure><img src="${url[f.percorso]}" alt="">
+            <figcaption><strong>${fmtData(f.data_foto)}</strong> · giorno ${giorniTra(primo, f.data_foto)}
+            ${f.note ? `<br><span class="tenue">${esc(f.note)}</span>` : ""}</figcaption></figure>`).join("")}
+        </div>`, true);
+      azzera();
+    }
+  }));
+
+  // elimina animale (solo clinica)
+  const ba = $("#b-elimina-animale");
+  if (ba) ba.onclick = async () => {
+    if (!confirm(`Eliminare ${an.nome} e tutte le sue ${foto.length} foto?\n\nNon si può annullare.`)) return;
+    ba.disabled = true;
+    const percorsi = foto.map((f) => f.percorso);
+    for (let i = 0; i < percorsi.length; i += 100) await sb.storage.from(BUCKET).remove(percorsi.slice(i, i + 100));
+    const { error } = await sb.from("animali").delete().eq("id", id);
+    if (error) { toast(error.message, true); ba.disabled = false; return; }
+    toast(`${an.nome} eliminato`);
+    location.hash = `#/cliente/${an.cliente_id}`;
+  };
+}
+
+avvio();
