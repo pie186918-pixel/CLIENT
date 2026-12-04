@@ -94,6 +94,14 @@ drop trigger if exists foto_autore on public.foto;
 create trigger foto_autore before insert on public.foto
   for each row execute function public.imposta_autore_foto();
 
+-- ---------- Accesso dal sito (Data API) ----------
+-- Serve se il progetto non dà accesso automatico alle nuove tabelle.
+-- I permessi veri li decidono le regole RLS qui sotto.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.staff, public.clienti, public.animali, public.foto to authenticated;
+grant execute on function public.is_staff(), public.mio_cliente_id(),
+  public.puo_vedere_animale(uuid), public.puo_vedere_percorso(text) to authenticated;
+
 -- ---------- Permessi (Row Level Security) ----------
 
 alter table public.staff   enable row level security;
