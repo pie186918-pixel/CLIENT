@@ -159,6 +159,12 @@ async function avvisa(fotoId, quante) {
       toast("Avviso non inviato: " + msg, true);
     } else if (data?.inviate > 0) {
       toast(data.inviate === 1 ? "Avviso inviato" : `Avviso inviato a ${data.inviate} dispositivi`);
+    } else if (data?.errori?.length) {
+      toast("Avviso non consegnato: " + data.errori[0], true);
+    } else if (data && "destinatari" in data) {
+      toast(data.destinatari === 0
+        ? "Nessun destinatario per questo animale"
+        : "Il destinatario non ha notifiche attive", true);
     } else {
       toast("Nessun dispositivo da avvisare", true);
     }

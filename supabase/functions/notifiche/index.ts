@@ -79,7 +79,7 @@ Deno.serve(async (req) => {
     }
 
     destinatari = destinatari.filter((id) => id && id !== ud.user.id);
-    if (!destinatari.length) return json({ inviate: 0 });
+    if (!destinatari.length) return json({ inviate: 0, destinatari: 0, dispositivi: 0, errori: [] });
 
     const { data: iscrizioni } = await admin
       .from("notifiche_push").select("id, iscrizione").in("user_id", destinatari);
@@ -92,22 +92,34 @@ Deno.serve(async (req) => {
     });
 
     let inviate = 0;
+    const errori: string[] = [];
     await Promise.all((iscrizioni ?? []).map(async (s) => {
       try {
-        await webpush.sendNotification(s.iscrizione, payload, { TTL: 60 * 60 * 24 });
-        inviate++;
-      } catch (e) {
-        // deno-lint-ignore no-explicit-any
-        const codice = (e as any)?.statusCode;
-        if (codice === 404 || codice === 410) {
-          await admin.from("notifiche_push").delete().eq("id", s.id);
-        } else {
-          console.error("Invio non riuscito", codice, e);
+        // La libreria prepara e cifra il messaggio, l'invio lo fa fetch (più affidabile su Deno)
+        const det = webpush.generateRequestDetails(s.iscrizione, payload, { TTL: 60 * 60 * 24 });
+        const headers: Record<string, string> = {};
+        for (const [k, v] of Object.entries(det.headers)) {
+          if (k.toLowerCase() !== "content-length") headers[k] = String(v);
         }
+        const r = await fetch(det.endpoint, { method: det.method, headers, body: det.body });
+        if (r.ok) {
+          inviate++;
+        } else if (r.status === 404 || r.status === 410) {
+          await admin.from("notifiche_push").delete().eq("id", s.id);
+          errori.push(`iscrizione scaduta (${r.status})`);
+        } else {
+          const t = (await r.text()).slice(0, 200);
+          errori.push(`${r.status} ${t}`);
+          console.error("Invio non riuscito", r.status, t);
+        }
+      } catch (e) {
+        const m = e instanceof Error ? e.message : String(e);
+        errori.push(m);
+        console.error("Invio non riuscito", m);
       }
     }));
 
-    return json({ inviate });
+    return json({ inviate, destinatari: destinatari.length, dispositivi: iscrizioni?.length ?? 0, errori });
   } catch (e) {
     return json({ errore: e instanceof Error ? e.message : String(e) }, 500);
   }
