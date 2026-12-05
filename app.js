@@ -357,6 +357,36 @@ async function comprimi(file, max = 1600, qualita = 0.85) {
     c.toBlob((b) => (b ? ok(b) : ko(new Error("Compressione non riuscita"))), "image/jpeg", qualita));
 }
 
+// Due pulsanti: fotocamera o galleria. Le foto scelte si sommano e si possono togliere.
+function selettoreFoto(p, titolo = "Foto") {
+  return `<div class="scegli-foto">
+    <span class="etichetta">${esc(titolo)}</span>
+    <div class="due-btn">
+      <label class="btn" for="${p}-camera">📷 Scatta foto</label>
+      <label class="btn" for="${p}-galleria">🖼️ Galleria</label>
+    </div>
+    <input id="${p}-camera" type="file" accept="image/*" capture="environment">
+    <input id="${p}-galleria" type="file" accept="image/*" multiple>
+    <div class="anteprime" id="${p}-anteprime"></div>
+  </div>`;
+}
+
+function collegaSelettore(p) {
+  const scelte = [];
+  const disegna = () => {
+    const box = $(`#${p}-anteprime`);
+    box.innerHTML = scelte.map((f, i) => `<span class="ant">
+      <img src="${URL.createObjectURL(f)}" alt="">
+      <button type="button" class="togli" data-togli="${i}" aria-label="Togli questa foto">×</button></span>`).join("");
+    $$("[data-togli]", box).forEach((b) => (b.onclick = () => { scelte.splice(+b.dataset.togli, 1); disegna(); }));
+  };
+  for (const id of [`${p}-camera`, `${p}-galleria`]) {
+    const inp = $(`#${id}`);
+    inp.onchange = () => { scelte.push(...inp.files); inp.value = ""; disegna(); };
+  }
+  return () => scelte;
+}
+
 // ---------------------------------------------------------------- avvio
 async function avvio() {
   document.title = `${NOME_CLINICA} · Galleria`;
@@ -810,8 +840,7 @@ async function paginaAnimale(id) {
 
     <form class="card" id="f-foto">
       <h3 style="margin-bottom:.8rem">Aggiungi foto</h3>
-      <label>Foto<input id="i-file" type="file" accept="image/*" multiple required></label>
-      <div class="anteprime" id="anteprime"></div>
+      ${selettoreFoto("g")}
       <p class="consiglio">📏 Consiglio: metti una moneta o un righello accanto alla ferita, con la stessa luce e la stessa distanza ogni volta. Così il confronto tra le foto è affidabile.</p>
       <label>Data della foto<input id="i-data" type="date" value="${oggi()}" max="${oggi()}" required></label>
       <label>Note e dettagli (facoltativo)<textarea id="i-note" placeholder="Es. arrossamento ridotto, punti tolti, medicazione cambiata…"></textarea></label>
@@ -850,16 +879,13 @@ async function paginaAnimale(id) {
     toast(sv.value ? "Veterinario assegnato" : "Nessun veterinario assegnato");
   };
 
-  // anteprima file scelti
-  $("#i-file").onchange = (e) => {
-    $("#anteprime").innerHTML = [...e.target.files].slice(0, 12)
-      .map((f) => `<img src="${URL.createObjectURL(f)}" alt="">`).join("");
-  };
+  // scelta foto: fotocamera o galleria
+  const fotoScelte = collegaSelettore("g");
 
   // caricamento
   $("#f-foto").onsubmit = async (e) => {
     e.preventDefault();
-    const files = [...$("#i-file").files];
+    const files = [...fotoScelte()];
     if (!files.length) return toast("Scegli almeno una foto", true);
     const data = $("#i-data").value || oggi();
     const note = $("#i-note").value.trim() || null;
@@ -1016,8 +1042,7 @@ async function paginaCartella(id) {
       <h3 style="margin-bottom:.8rem">Nuova voce</h3>
       <label>Data<input id="v-data" type="date" value="${oggi()}" max="${oggi()}" required></label>
       <label>Note<textarea id="v-nota" placeholder="Es. intervento eseguito, reperti, cose da ricordare per il prossimo controllo…"></textarea></label>
-      <label>Foto (facoltative)<input id="v-file" type="file" accept="image/*" multiple></label>
-      <div class="anteprime" id="v-anteprime"></div>
+      ${selettoreFoto("v", "Foto (facoltative)")}
       <button class="btn primario pieno" id="b-salva-voce">Salva nella cartella</button>
     </form>
 
@@ -1037,14 +1062,11 @@ async function paginaCartella(id) {
     : `<div class="vuoto card">Nessuna voce ancora. Aggiungi la prima qui sopra.</div>`}</div>
   `, `#/cliente/${an.cliente_id}`));
 
-  $("#v-file").onchange = (e) => {
-    $("#v-anteprime").innerHTML = [...e.target.files].slice(0, 12)
-      .map((f) => `<img src="${URL.createObjectURL(f)}" alt="">`).join("");
-  };
+  const fotoScelte = collegaSelettore("v");
 
   $("#f-voce").onsubmit = async (e) => {
     e.preventDefault();
-    const files = [...$("#v-file").files];
+    const files = [...fotoScelte()];
     const nota = $("#v-nota").value.trim() || null;
     if (!nota && !files.length) return toast("Scrivi una nota o scegli almeno una foto", true);
     const btn = $("#b-salva-voce");
