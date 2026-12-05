@@ -41,7 +41,7 @@ function casuale(n: number): string {
 // I codici vecchi (es. K7M4-Q2XP) continuano a funzionare.
 function prefisso(...nomi: string[]): string {
   for (const n of nomi) {
-    const p = String(n ?? "").trim().split(/\s+/)[0].normalize("NFD").replace(/[̀-ͯ]/g, "")
+    const p = String(n ?? "").trim().split(/\s+/)[0].normalize("NFD").replace(/[\u0300-\u036f]/g, "")
       .toUpperCase().replace(/[^A-Z]/g, "").slice(0, 8);
     if (p.length >= 2) return p;
   }
