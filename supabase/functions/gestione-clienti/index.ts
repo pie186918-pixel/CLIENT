@@ -37,7 +37,24 @@ function casuale(n: number): string {
   return out;
 }
 
-const nuovoCodice = () => `${casuale(4)}-${casuale(4)}`;
+// Codice facile da ricordare: nome dell'animale + 3 cifre (es. FIDO-482).
+// I codici vecchi (es. K7M4-Q2XP) continuano a funzionare.
+function prefisso(...nomi: string[]): string {
+  for (const n of nomi) {
+    const p = String(n ?? "").trim().split(/\s+/)[0].normalize("NFD").replace(/[̀-ͯ]/g, "")
+      .toUpperCase().replace(/[^A-Z]/g, "").slice(0, 8);
+    if (p.length >= 2) return p;
+  }
+  return "PET";
+}
+function treCifre(): string {
+  const limite = 65536 - (65536 % 900);
+  for (;;) {
+    const [n] = crypto.getRandomValues(new Uint16Array(1));
+    if (n < limite) return String(100 + (n % 900));
+  }
+}
+const nuovoCodice = (animale: string, cliente: string) => `${prefisso(animale, cliente)}-${treCifre()}`;
 const nuovaPassword = () => casuale(10);
 const emailDa = (codice: string) => `${codice.toLowerCase()}@${EMAIL_DOMINIO}`;
 
@@ -132,11 +149,12 @@ Deno.serve(async (req) => {
       const telefono = String(body.telefono ?? "").trim() || null;
       if (!nome) return json({ errore: "Manca il nome del cliente" }, 400);
 
+      const animale = String(body.animale ?? "").trim();
       const password = nuovaPassword();
       let codice = "";
       let userId = "";
-      for (let i = 0; i < 5 && !userId; i++) {
-        codice = nuovoCodice();
+      for (let i = 0; i < 25 && !userId; i++) {
+        codice = nuovoCodice(animale, nome);
         const { data, error } = await admin.auth.admin.createUser({
           email: emailDa(codice),
           password,

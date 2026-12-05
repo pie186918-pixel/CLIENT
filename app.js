@@ -28,9 +28,18 @@ const fmtData = (s) => new Date(s + "T12:00:00")
 const giorniTra = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
 const icona = (specie) => ({ cane: "🐕", gatto: "🐈", coniglio: "🐇", uccello: "🦜", cavallo: "🐎" }[(specie || "").toLowerCase()] || "🐾");
 
-function normalizzaCodice(s) {
-  const c = String(s).toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c;
+// Il codice si può scrivere minuscolo, con o senza trattino.
+// Nuovi codici: FIDO-482. Vecchi: K7M4-Q2XP. Senza trattino si provano entrambe le forme.
+function codiciPossibili(s) {
+  const grezzo = String(s).toUpperCase().replace(/\s/g, "");
+  if (/^[A-Z0-9]+-[A-Z0-9]+$/.test(grezzo)) return [grezzo];
+  const c = grezzo.replace(/[^A-Z0-9]/g, "");
+  const out = [];
+  const m = c.match(/^([A-Z]+)(\d{3})$/);
+  if (m) out.push(`${m[1]}-${m[2]}`);
+  if (c.length === 8) out.push(`${c.slice(0, 4)}-${c.slice(4)}`);
+  if (!out.length) out.push(c);
+  return [...new Set(out)];
 }
 
 let timerToast;
@@ -51,6 +60,8 @@ function mostra(html) {
     location.hash = "";
   };
   collegaInstalla();
+  const ba = $("#b-account");
+  if (ba) ba.onclick = dialogPassword;
   const bn = $("#b-notifiche");
   if (bn) bn.onclick = attivaNotifiche;
   const bp = $("#b-prova-notifiche");
@@ -297,6 +308,7 @@ function layout(contenuto, indietro) {
         ? `<a class="indietro" href="${indietro}" aria-label="Indietro">←</a>`
         : `<span class="logo-s" aria-hidden="true">🐾</span>`}
       <div class="top-tit"><strong>${esc(NOME_CLINICA)}</strong><span>${sotto}</span></div>
+      <button class="btn piccolo" id="b-account" title="Cambia password" aria-label="Cambia password">🔑</button>
       <button class="btn piccolo" id="b-esci">Esci</button>
     </div>
     ${stato.responsabile && !indietro ? `<nav class="schede"><div class="schede-in">
@@ -355,6 +367,55 @@ async function comprimi(file, max = 1600, qualita = 0.85) {
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
   return new Promise((ok, ko) =>
     c.toBlob((b) => (b ? ok(b) : ko(new Error("Compressione non riuscita"))), "image/jpeg", qualita));
+}
+
+// ---------------------------------------------------------------- cambio password (clienti e personale)
+function dialogPassword() {
+  const chi = stato.ruolo === "clinica"
+    ? esc(stato.utente.email)
+    : `codice <span class="codice">${esc(stato.cliente?.codice || "")}</span>`;
+  const d = apriDialog(`
+    <div class="d-testa"><h3>🔑 Cambia password</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+    <p class="tenue piccolo-t" style="margin:-.4rem 0 1rem">Account: ${chi}</p>
+    <form id="f-password">
+      <input type="text" autocomplete="username" value="${esc(stato.utente.email)}" style="display:none">
+      <label>Password attuale<input id="p-attuale" type="password" autocomplete="current-password" required></label>
+      <label>Nuova password<input id="p-nuova" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>Ripeti la nuova password<input id="p-ripeti" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label class="spunta-filtro"><input type="checkbox" id="p-mostra"> Mostra le password</label>
+      <p class="tenue piccolo-t" style="margin:0">Almeno 8 caratteri. Se la dimentichi, la clinica può dartene una nuova.</p>
+      <p class="msg" id="msg-password"></p>
+      <div class="d-azioni"><button type="button" class="btn" data-chiudi>Annulla</button>
+        <button class="btn primario">Salva</button></div>
+    </form>`);
+  $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
+  $("#p-mostra", d).onchange = (e) =>
+    $$("#p-attuale, #p-nuova, #p-ripeti", d).forEach((i) => (i.type = e.target.checked ? "text" : "password"));
+
+  $("#f-password", d).onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = $("#msg-password", d);
+    const attuale = $("#p-attuale", d).value;
+    const nuova = $("#p-nuova", d).value;
+    if (nuova.length < 8) { msg.textContent = "La nuova password deve avere almeno 8 caratteri."; return; }
+    if (nuova !== $("#p-ripeti", d).value) { msg.textContent = "Le due nuove password non sono uguali."; return; }
+    if (nuova === attuale) { msg.textContent = "La nuova password è uguale a quella attuale."; return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = "Salvataggio…"; msg.textContent = "";
+    const fine = (testo) => { msg.textContent = testo; btn.disabled = false; btn.textContent = "Salva"; };
+
+    // Prima si controlla la password attuale
+    const { error: e1 } = await sb.auth.signInWithPassword({ email: stato.utente.email, password: attuale });
+    if (e1) return fine(e1.status === 429 ? "Troppi tentativi. Aspetta qualche minuto e riprova." : "La password attuale non è corretta.");
+
+    const { error } = await sb.auth.updateUser({ password: nuova });
+    if (error) {
+      return fine(/different|same/i.test(error.message) ? "La nuova password è uguale a quella attuale."
+        : /weak|short|characters/i.test(error.message) ? "Password troppo debole: allungala o aggiungi numeri e simboli."
+        : "Non riuscito: " + error.message);
+    }
+    d.close();
+    toast("Password cambiata");
+  };
 }
 
 // Due pulsanti: fotocamera o galleria. Le foto scelte si sommano e si possono togliere.
@@ -458,7 +519,7 @@ function paginaLogin() {
       </div>
       <form id="f-login" class="card" novalidate>
         <label><span id="l-user">Codice cliente</span>
-          <input id="i-user" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="Es. K7M4-Q2XP" required>
+          <input id="i-user" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="Es. FIDO-482" required>
         </label>
         <label>Password
           <input id="i-pass" type="password" autocomplete="current-password" required>
@@ -480,7 +541,7 @@ function paginaLogin() {
     const clinica = tab === "clinica";
     $("#l-user").textContent = clinica ? "Email" : "Codice cliente";
     user.type = clinica ? "email" : "text";
-    user.placeholder = clinica ? "nome@clinica.it" : "Es. K7M4-Q2XP";
+    user.placeholder = clinica ? "nome@clinica.it" : "Es. FIDO-482";
     user.autocapitalize = clinica ? "off" : "characters";
     $("#nota").textContent = clinica
       ? "Accesso riservato al personale della clinica."
@@ -495,10 +556,16 @@ function paginaLogin() {
     const valore = user.value.trim();
     const password = $("#i-pass").value;
     if (!valore || !password) { msg.textContent = "Compila entrambi i campi."; return; }
-    const email = tab === "cliente" ? `${normalizzaCodice(valore).toLowerCase()}@${EMAIL_DOMINIO}` : valore;
+    const emails = tab === "cliente"
+      ? codiciPossibili(valore).map((c) => `${c.toLowerCase()}@${EMAIL_DOMINIO}`)
+      : [valore];
     const btn = e.submitter || $("#f-login button");
     btn.disabled = true; btn.textContent = "Accesso…"; msg.textContent = "";
-    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    let data, error;
+    for (const email of emails) {
+      ({ data, error } = await sb.auth.signInWithPassword({ email, password }));
+      if (!error || error.status === 429) break;
+    }
     if (error) {
       btn.disabled = false; btn.textContent = "Entra";
       msg.textContent = error.status === 429
@@ -573,8 +640,8 @@ async function dialogNuovoCliente() {
     if (!nome) { $("#msg-nuovo", d).textContent = "Inserisci il nome del cliente."; return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = "Creazione…";
     try {
-      const r = await chiamaFunzione({ azione: "crea", nome, telefono: f.get("telefono").trim() });
       const animale = f.get("animale").trim();
+      const r = await chiamaFunzione({ azione: "crea", nome, telefono: f.get("telefono").trim(), animale });
       if (animale) {
         const { error } = await sb.from("animali").insert({
           cliente_id: r.cliente.id, nome: animale, specie: f.get("specie"), veterinario_id: f.get("vet") || null,
@@ -594,7 +661,8 @@ async function dialogNuovoCliente() {
 function mostraCredenziali(cliente, codice, password) {
   const sito = location.origin + location.pathname;
   const testo = `Ciao ${cliente.nome}! Ecco i tuoi dati per la galleria foto di ${NOME_CLINICA}:\n\n` +
-    `Sito: ${sito}\nCodice cliente: ${codice}\nPassword: ${password}\n\nConservali, ti serviranno per vedere e caricare le foto.`;
+    `Sito: ${sito}\nCodice cliente: ${codice}\nPassword: ${password}\n\n` +
+    `Dopo il primo accesso puoi scegliere una password tua con il pulsante 🔑 in alto.`;
   let tel = (cliente.telefono || "").replace(/\D/g, "").replace(/^00/, "");
   if (tel && !tel.startsWith("39") && tel.length <= 10) tel = "39" + tel;
   const wa = `https://wa.me/${tel}?text=${encodeURIComponent(testo)}`;
@@ -622,7 +690,8 @@ function mostraCredenziali(cliente, codice, password) {
       <h2>${esc(NOME_CLINICA)} · Galleria foto</h2><p>Gentile ${esc(cliente.nome)}, ecco i suoi dati di accesso:</p>
       <p>Sito: <b>${esc(sito)}</b><br>Codice cliente: <b style="font-family:monospace;font-size:22px">${esc(codice)}</b><br>
       Password: <b style="font-family:monospace;font-size:22px">${esc(password)}</b></p>
-      <p style="color:#555">Conservi questo foglio. Se perde la password, la clinica gliene darà una nuova.</p>
+      <p style="color:#555">Dopo il primo accesso può scegliere una password sua con il pulsante 🔑 in alto.
+      Se la perde, la clinica gliene darà una nuova.</p>
       <script>window.onload=()=>window.print()<\/script></body>`);
     w.document.close();
   };
@@ -773,7 +842,8 @@ async function paginaGestione() {
 function mostraCredenzialiStaff({ nome, email, password }) {
   const sito = location.origin + location.pathname;
   const testo = `Ciao ${nome}! Ecco il tuo accesso all'area clinica della galleria foto di ${NOME_CLINICA}:\n\n` +
-    `Sito: ${sito}\nScheda: Clinica\nEmail: ${email}\nPassword: ${password}`;
+    `Sito: ${sito}\nScheda: Clinica\nEmail: ${email}\nPassword: ${password}\n\n` +
+    `Dopo il primo accesso puoi scegliere una password tua con il pulsante 🔑 in alto.`;
   const d = apriDialog(`
     <div class="d-testa"><h3>Accesso · ${esc(nome)}</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
     <div class="credenziali">

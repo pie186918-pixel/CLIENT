@@ -7,7 +7,8 @@ La clinica crea i clienti e i loro animali; clinica e proprietari caricano foto 
 
 - **Clinica**: entra con email e password. Crea i clienti, genera codice e password,
   aggiunge gli animali, carica ed elimina foto, rigenera le password perse.
-- **Proprietario**: entra con *codice cliente* (es. `K7M4-Q2XP`) e password.
+- **Proprietario**: entra con *codice cliente* (es. `FIDO-482`: nome dell'animale + 3 cifre;
+  i codici vecchi tipo `K7M4-Q2XP` funzionano ancora) e password.
   Vede solo i propri animali e può caricare foto.
 - Ogni foto ha data, note, "giorno N" dal primo controllo e chi l'ha caricata.
   Si possono confrontare due foto affiancate.
@@ -57,3 +58,5 @@ e conviene tenere il progetto Supabase in una regione europea.
   con foto e note visibili solo al personale (tabella `cartella_privata`, spazio file `cartella`).
   Il proprietario non la vede e non riceve avvisi. Conviene ridistribuire anche `gestione-clienti`,
   così eliminando un cliente si cancellano anche questi file.
+- Pulsante **🔑** in alto: clienti e personale possono cambiare la propria password (almeno 8 caratteri).
+  I nuovi codici cliente nel formato `FIDO-482` richiedono la funzione `gestione-clienti` aggiornata su Supabase.
