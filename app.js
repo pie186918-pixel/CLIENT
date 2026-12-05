@@ -141,7 +141,7 @@ function cardNotifiche() {
   if (nascosta) return "";
   if (pushSupportato() && Notification.permission === "granted") {
     return `<div class="card" id="card-notifiche" style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.7rem 1rem">
-      <span style="flex:1">🔔 Notifiche attive su questo dispositivo</span>
+      <span style="flex:1">Notifiche attive su questo dispositivo</span>
       <button class="btn piccolo" id="b-prova-notifiche">Prova</button>
       <button class="chiudi" id="x-notifiche" aria-label="Nascondi">×</button></div>`;
   }
@@ -157,7 +157,7 @@ function cardNotifiche() {
   }
   return `<div class="card" id="card-notifiche" style="position:relative">
     <button class="chiudi" id="x-notifiche" aria-label="Nascondi" style="position:absolute;top:6px;right:6px">×</button>
-    <strong>🔔 Ricevi un avviso</strong>
+    <strong>Ricevi un avviso</strong>
     <p class="tenue piccolo-t" style="margin:.2rem 2rem 0 0">Ti arriva una notifica sul telefono quando ${chi}.</p>
     ${corpo}</div>`;
 }
@@ -363,7 +363,7 @@ function selettoreFoto(p, titolo = "Foto") {
     <span class="etichetta">${esc(titolo)}</span>
     <div class="due-btn">
       <label class="btn" for="${p}-camera">📷 Scatta foto</label>
-      <label class="btn" for="${p}-galleria">🖼️ Galleria</label>
+      <label class="btn" for="${p}-galleria"> Galleria</label>
     </div>
     <input id="${p}-camera" type="file" accept="image/*" capture="environment">
     <input id="${p}-galleria" type="file" accept="image/*" multiple>
@@ -1000,7 +1000,7 @@ async function paginaAnimale(id) {
 function schedeAnimale(id, attiva) {
   return `<nav class="interruttore" aria-label="Sezioni del paziente">
     <a href="#/animale/${id}" class="${attiva === "galleria" ? "attiva" : ""}">📷 Galleria condivisa</a>
-    <a href="#/cartella/${id}" class="${attiva === "cartella" ? "attiva" : ""}">🔒 Cartella chirurgica</a>
+    <a href="#/cartella/${id}" class="${attiva === "cartella" ? "attiva" : ""}">chirurgia</a>
   </nav>`;
 }
 
@@ -1036,7 +1036,7 @@ async function paginaCartella(id) {
 
   mostra(layout(`
     ${testata}
-    <p class="privata-nota">🔒 Visibile solo al personale della clinica. Il proprietario non la vede e non riceve avvisi.</p>
+    <p class="privata-nota"> Visibile solo al personale della clinica. Il proprietario non la vede e non riceve avvisi.</p>
 
     <form class="card privata" id="f-voce">
       <h3 style="margin-bottom:.8rem">Nuova voce</h3>
