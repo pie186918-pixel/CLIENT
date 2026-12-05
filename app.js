@@ -8,6 +8,7 @@ const app = document.getElementById("app");
 const configurato = /^https:\/\//.test(SUPABASE_URL) && !SUPABASE_ANON_KEY.includes("INSERISCI");
 const sb = configurato ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 const BUCKET = "foto";
+const BUCKET_CARTELLA = "cartella"; // cartella chirurgica: solo personale
 
 const stato = { utente: null, ruolo: null, cliente: null, nome: "", msgLogin: "" };
 
@@ -328,9 +329,9 @@ async function chiamaFunzione(body) {
   return data;
 }
 
-async function urlFirmati(percorsi) {
+async function urlFirmati(percorsi, bucket = BUCKET) {
   if (!percorsi.length) return {};
-  const { data, error } = await sb.storage.from(BUCKET).createSignedUrls(percorsi, 3600);
+  const { data, error } = await sb.storage.from(bucket).createSignedUrls(percorsi, 3600);
   if (error) throw error;
   return Object.fromEntries(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
 }
@@ -397,6 +398,7 @@ async function router() {
   try {
     if (sezione === "animale" && id) return await paginaAnimale(id);
     if (sezione === "cliente" && id && stato.ruolo === "clinica") return await paginaCliente(id);
+    if (sezione === "cartella" && id && stato.ruolo === "clinica") return await paginaCartella(id);
     if (sezione === "gestione" && stato.responsabile) return await paginaGestione();
     return stato.ruolo === "clinica" ? await paginaClienti() : await paginaMieiAnimali();
   } catch (e) {
@@ -801,6 +803,7 @@ async function paginaAnimale(id) {
       <div><h2>${esc(an.nome)}</h2>
         <span class="tenue piccolo-t">${esc([an.specie, an.razza].filter(Boolean).join(" · "))}${clinica && an.clienti ? ` · ${esc(an.clienti.nome)}` : ""}</span></div>
     </div>
+    ${clinica ? schedeAnimale(id, "galleria") : ""}
     ${clinica ? `<div class="card"><label style="margin:0">Veterinario di riferimento
       <select id="sel-vet">${opzioniVeterinari(staff, an.veterinario_id)}</select></label>
       <p class="tenue piccolo-t" style="margin:.4rem 0 0">Riceve l'avviso quando il proprietario carica una foto. Se non c'è nessuno, l'avviso va ai responsabili.</p></div>` : ""}
@@ -956,11 +959,142 @@ async function paginaAnimale(id) {
     ba.disabled = true;
     const percorsi = foto.map((f) => f.percorso);
     for (let i = 0; i < percorsi.length; i += 100) await sb.storage.from(BUCKET).remove(percorsi.slice(i, i + 100));
+    // anche i file della cartella chirurgica
+    const { data: voci } = await sb.from("cartella_privata").select("percorsi").eq("animale_id", id);
+    const privati = (voci || []).flatMap((v) => v.percorsi || []);
+    for (let i = 0; i < privati.length; i += 100) await sb.storage.from(BUCKET_CARTELLA).remove(privati.slice(i, i + 100));
     const { error } = await sb.from("animali").delete().eq("id", id);
     if (error) { toast(error.message, true); ba.disabled = false; return; }
     toast(`${an.nome} eliminato`);
     location.hash = `#/cliente/${an.cliente_id}`;
   };
+}
+
+// ---------------------------------------------------------------- cartella chirurgica (solo personale)
+function schedeAnimale(id, attiva) {
+  return `<nav class="interruttore" aria-label="Sezioni del paziente">
+    <a href="#/animale/${id}" class="${attiva === "galleria" ? "attiva" : ""}">📷 Galleria condivisa</a>
+    <a href="#/cartella/${id}" class="${attiva === "cartella" ? "attiva" : ""}">🔒 Cartella chirurgica</a>
+  </nav>`;
+}
+
+async function paginaCartella(id) {
+  const { data: an, error } = await sb
+    .from("animali").select("id, nome, specie, razza, cliente_id, clienti(nome)").eq("id", id).maybeSingle();
+  if (error) throw error;
+  if (!an) throw new Error("Animale non trovato");
+  const staff = await elencoStaff();
+  const nomeStaff = (uid) => staff.find((s) => s.user_id === uid)?.nome || "Personale";
+
+  const testata = `
+    <div class="card testata-animale">
+      <span class="ico" aria-hidden="true">${icona(an.specie)}</span>
+      <div><h2>${esc(an.nome)}</h2>
+        <span class="tenue piccolo-t">${esc([an.specie, an.razza].filter(Boolean).join(" · "))}${an.clienti ? ` · ${esc(an.clienti.nome)}` : ""}</span></div>
+    </div>
+    ${schedeAnimale(id, "cartella")}`;
+
+  const { data: voci, error: e2 } = await sb
+    .from("cartella_privata").select("*").eq("animale_id", id)
+    .order("data_voce", { ascending: false }).order("creato_il", { ascending: false });
+  if (e2) {
+    const manca = e2.code === "42P01" || e2.code === "PGRST205" || /cartella_privata/.test(e2.message);
+    if (!manca) throw e2;
+    mostra(layout(`${testata}<div class="card errore">La cartella chirurgica non è ancora attiva.
+      Va eseguito <span class="codice">supabase/aggiornamento-3-cartella-chirurgica.sql</span> nel SQL Editor di Supabase.</div>`,
+      `#/cliente/${an.cliente_id}`));
+    return;
+  }
+  const url = await urlFirmati(voci.flatMap((v) => v.percorsi || []), BUCKET_CARTELLA);
+  const puoEliminare = (v) => stato.responsabile || v.autore === stato.utente.id;
+
+  mostra(layout(`
+    ${testata}
+    <p class="privata-nota">🔒 Visibile solo al personale della clinica. Il proprietario non la vede e non riceve avvisi.</p>
+
+    <form class="card privata" id="f-voce">
+      <h3 style="margin-bottom:.8rem">Nuova voce</h3>
+      <label>Data<input id="v-data" type="date" value="${oggi()}" max="${oggi()}" required></label>
+      <label>Note<textarea id="v-nota" placeholder="Es. intervento eseguito, reperti, cose da ricordare per il prossimo controllo…"></textarea></label>
+      <label>Foto (facoltative)<input id="v-file" type="file" accept="image/*" multiple></label>
+      <div class="anteprime" id="v-anteprime"></div>
+      <button class="btn primario pieno" id="b-salva-voce">Salva nella cartella</button>
+    </form>
+
+    <div class="riga-titolo"><h3>Cartella · ${voci.length} ${voci.length === 1 ? "voce" : "voci"}</h3></div>
+    <div class="timeline">${voci.length ? voci.map((v, i) => `
+      <article class="card voce-cartella">
+        <div class="foto-riga">
+          <strong>${fmtData(v.data_voce)}</strong>
+          <span class="badge privata">🩺 ${esc(nomeStaff(v.autore))}</span>
+        </div>
+        ${v.nota ? `<p class="foto-note">${esc(v.nota)}</p>` : ""}
+        ${v.percorsi?.length ? `<div class="miniature">${v.percorsi.map((p) => url[p]
+          ? `<img src="${url[p]}" alt="Foto del ${fmtData(v.data_voce)}" loading="lazy" data-voce="${i}">`
+          : `<span class="tenue piccolo-t">Immagine non disponibile</span>`).join("")}</div>` : ""}
+        ${puoEliminare(v) ? `<div class="azioni" style="margin-top:.7rem"><button class="btn piccolo pericolo" data-elimina-voce="${i}">Elimina</button></div>` : ""}
+      </article>`).join("")
+    : `<div class="vuoto card">Nessuna voce ancora. Aggiungi la prima qui sopra.</div>`}</div>
+  `, `#/cliente/${an.cliente_id}`));
+
+  $("#v-file").onchange = (e) => {
+    $("#v-anteprime").innerHTML = [...e.target.files].slice(0, 12)
+      .map((f) => `<img src="${URL.createObjectURL(f)}" alt="">`).join("");
+  };
+
+  $("#f-voce").onsubmit = async (e) => {
+    e.preventDefault();
+    const files = [...$("#v-file").files];
+    const nota = $("#v-nota").value.trim() || null;
+    if (!nota && !files.length) return toast("Scrivi una nota o scegli almeno una foto", true);
+    const btn = $("#b-salva-voce");
+    btn.disabled = true;
+    const percorsi = [];
+    for (const [n, file] of files.entries()) {
+      btn.textContent = `Caricamento ${n + 1} di ${files.length}…`;
+      try {
+        const blob = await comprimi(file);
+        const percorso = `${id}/${crypto.randomUUID()}.jpg`;
+        const { error: eu } = await sb.storage.from(BUCKET_CARTELLA).upload(percorso, blob, { contentType: "image/jpeg" });
+        if (eu) throw eu;
+        percorsi.push(percorso);
+      } catch (err) {
+        toast(`Errore su ${file.name}: ${err.message}`, true);
+      }
+    }
+    if (files.length && !percorsi.length && !nota) { btn.disabled = false; btn.textContent = "Salva nella cartella"; return; }
+    btn.textContent = "Salvataggio…";
+    const { error: ei } = await sb.from("cartella_privata")
+      .insert({ animale_id: id, data_voce: $("#v-data").value || oggi(), nota, percorsi });
+    if (ei) {
+      if (percorsi.length) await sb.storage.from(BUCKET_CARTELLA).remove(percorsi);
+      toast("Errore: " + ei.message, true);
+      btn.disabled = false; btn.textContent = "Salva nella cartella";
+      return;
+    }
+    toast("Salvato nella cartella");
+    paginaCartella(id);
+  };
+
+  $$("[data-elimina-voce]").forEach((b) => (b.onclick = async () => {
+    const v = voci[+b.dataset.eliminaVoce];
+    if (!confirm(`Eliminare la voce del ${fmtData(v.data_voce)}${v.percorsi?.length ? ` con ${v.percorsi.length} foto` : ""}?\n\nNon si può annullare.`)) return;
+    b.disabled = true;
+    const { error } = await sb.from("cartella_privata").delete().eq("id", v.id);
+    if (error) { toast(error.message, true); b.disabled = false; return; }
+    if (v.percorsi?.length) await sb.storage.from(BUCKET_CARTELLA).remove(v.percorsi);
+    toast("Voce eliminata");
+    paginaCartella(id);
+  }));
+
+  $$(".miniature img").forEach((img) => (img.onclick = () => {
+    const v = voci[+img.dataset.voce];
+    apriDialog(`
+      <div class="d-testa"><h3>${fmtData(v.data_voce)} · 🔒 Cartella chirurgica</h3>
+        <button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+      <div class="zoom"><img src="${img.src}" alt=""></div>
+      ${v.nota ? `<p class="foto-note">${esc(v.nota)}</p>` : ""}`, true);
+  }));
 }
 
 avvio();

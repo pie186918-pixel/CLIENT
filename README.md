@@ -53,3 +53,7 @@ e conviene tenere il progetto Supabase in una regione europea.
   Serve anche la funzione `supabase/functions/notifiche/index.ts` (nome: `notifiche`)
   e i Secrets `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`. La chiave pubblica è anche in `config.js`.
   Su iPhone le notifiche funzionano solo se il sito è aggiunto alla schermata Home.
+- `supabase/aggiornamento-3-cartella-chirurgica.sql`: scheda **🔒 Cartella chirurgica** per ogni paziente,
+  con foto e note visibili solo al personale (tabella `cartella_privata`, spazio file `cartella`).
+  Il proprietario non la vede e non riceve avvisi. Conviene ridistribuire anche `gestione-clienti`,
+  così eliminando un cliente si cancellano anche questi file.

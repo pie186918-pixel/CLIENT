@@ -195,6 +195,13 @@ Deno.serve(async (req) => {
         for (let i = 0; i < percorsi.length; i += 100) {
           await admin.storage.from("foto").remove(percorsi.slice(i, i + 100));
         }
+        // File della cartella chirurgica (se l'aggiornamento 3 è installato)
+        const { data: voci } = await admin
+          .from("cartella_privata").select("percorsi").in("animale_id", ids);
+        const privati = (voci ?? []).flatMap((v) => v.percorsi ?? []);
+        for (let i = 0; i < privati.length; i += 100) {
+          await admin.storage.from("cartella").remove(privati.slice(i, i + 100));
+        }
       }
       const { error } = await admin.from("clienti").delete().eq("id", cliente.id);
       if (error) throw error;
