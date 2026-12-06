@@ -92,7 +92,7 @@ textarea { min-height: 80px; resize: vertical; }
 @media (max-width: 560px) { .voce .azioni { width: 100%; padding-left: calc(44px + .9rem); } }
 .indietro { font-size: 1.4rem; text-decoration: none; color: var(--testo); width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; }
 .indietro:hover { background: var(--bg); }
-.logo-s { font-size: 1.5rem; width: 40px; text-align: center; }
+.logo-s { width: 40px; height: 40px; object-fit: contain; border-radius: 8px; background: #fff; }
 .contenuto { max-width: 860px; margin: 0 auto; padding: 18px 16px 60px; }
 
 .card { background: var(--card); border: 1px solid var(--bordo); border-radius: var(--r); padding: 1.1rem; box-shadow: var(--ombra); margin-bottom: 1rem; }
@@ -104,7 +104,8 @@ textarea { min-height: 80px; resize: vertical; }
 
 /* ---------- Login ---------- */
 .login { max-width: 400px; margin: 0 auto; padding: 48px 16px; }
-.login .logo { font-size: 3rem; text-align: center; }
+.login .logo { text-align: center; }
+.login .logo img { width: 3.5rem; height: 3.5rem; object-fit: contain; border-radius: 10px; background: #fff; }
 .login h1 { text-align: center; font-size: 1.6rem; }
 .login .sub { text-align: center; color: var(--tenue); margin: .3rem 0 1.5rem; }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bordo); padding: 4px; border-radius: 12px; margin-bottom: 1rem; }

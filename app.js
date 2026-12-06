@@ -306,7 +306,7 @@ function layout(contenuto, indietro) {
     <header class="top"><div class="top-in">
       ${indietro
         ? `<a class="indietro" href="${indietro}" aria-label="Indietro">←</a>`
-        : `<span class="logo-s" aria-hidden="true">🐾</span>`}
+        : `<img class="logo-s" src="logo.png" alt="">`}
       <div class="top-tit"><strong>${esc(NOME_CLINICA)}</strong><span>${sotto}</span></div>
       <button class="btn piccolo" id="b-account" title="Cambia password" aria-label="Cambia password">🔑</button>
       <button class="btn piccolo" id="b-esci">Esci</button>
@@ -510,7 +510,7 @@ function paginaConfig() {
 function paginaLogin() {
   app.innerHTML = `
     <main class="login">
-      <div class="logo" aria-hidden="true">🐾</div>
+      <div class="logo"><img src="logo.png" alt="Logo della clinica"></div>
       <h1>${esc(NOME_CLINICA)}</h1>
       <p class="sub">Galleria foto dei pazienti</p>
       <div class="tabs" role="tablist">
