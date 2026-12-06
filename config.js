@@ -8,7 +8,7 @@
 export const SUPABASE_URL = "https://qekkazatmqkrjrfabyvo.supabase.co";
 export const SUPABASE_ANON_KEY = "sb_publishable_x27YjCW4E5I1ymjopBBkew_pKSHzlb2";
 
-export const NOME_CLINICA = "Clinica Veterinaria";
+export const NOME_CLINICA = "Crochi";
 
 // Deve essere uguale a EMAIL_DOMINIO nella funzione gestione-clienti
 export const EMAIL_DOMINIO = "clienti.vetgallery.app";

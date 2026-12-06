@@ -456,8 +456,8 @@ function dialogPassword() {
       <label>${tr("Nuova password", "New password")}<input id="p-nuova" type="password" autocomplete="new-password" minlength="8" required></label>
       <label>${tr("Ripeti la nuova password", "Repeat the new password")}<input id="p-ripeti" type="password" autocomplete="new-password" minlength="8" required></label>
       <label class="spunta-filtro"><input type="checkbox" id="p-mostra"> ${tr("Mostra le password", "Show passwords")}</label>
-      <p class="tenue piccolo-t" style="margin:0">${tr("Almeno 8 caratteri. Se la dimentichi, la clinica può dartene una nuova.",
-        "At least 8 characters. If you forget it, the clinic can give you a new one.")}</p>
+      <p class="tenue piccolo-t" style="margin:0">${tr("Almeno 8 caratteri. Se la dimentichi, i veterinari possono dartene una nuova.",
+        "At least 8 characters. If you forget it, the vets can give you a new one.")}</p>
       <p class="msg" id="msg-password"></p>
       <div class="d-azioni"><button type="button" class="btn" data-chiudi>${tr("Annulla", "Cancel")}</button>
         <button class="btn primario">${tr("Salva", "Save")}</button></div>
@@ -663,8 +663,8 @@ function paginaLogin() {
         <p class="msg" id="msg" role="alert">${esc(msgPrima)}</p>
       </form>
       ${clinica ? "" : `<p class="nota">${t(
-        "Codice e password sono nel messaggio che ti ha mandato la clinica. Se non li trovi, chiedi alla clinica una nuova password.",
-        "Your code and password are in the message the clinic sent you. If you can't find them, ask the clinic for a new password.")}</p>`}
+        "Codice e password sono nel messaggio che ti hanno mandato i veterinari. Se non li trovi, chiedi ai veterinari una nuova password.",
+        "Your code and password are in the message the vets sent you. If you can't find them, ask the vets for a new password.")}</p>`}
       ${clinica ? "" : cardInstalla()}
       ${clinica ? "" : `<p class="piede" style="margin-top:1rem"><button type="button" class="link" id="b-privacy">${t("Informativa sulla privacy", "Privacy notice")}</button></p>`}
       <p class="cambia-accesso"><button type="button" class="link" id="b-cambia">${clinica
@@ -714,8 +714,8 @@ function paginaLogin() {
         msg.textContent = error.status === 429
           ? t("Troppi tentativi. Aspetta qualche minuto e riprova.", "Too many attempts. Wait a few minutes and try again.")
           : clinica ? "Nome utente o password non corretti."
-          : t("Codice o password non corretti. Controlla di averli scritti come nel messaggio della clinica.",
-            "Wrong code or password. Check that you typed them exactly as in the clinic's message.");
+          : t("Codice o password non corretti. Controlla di averli scritti come nel messaggio dei veterinari.",
+            "Wrong code or password. Check that you typed them exactly as in the vets' message.");
         return;
       }
       if (await caricaRuolo(data.user)) { location.hash = "#/"; router(); }
@@ -872,14 +872,14 @@ function testiCredenziali(l, { nome, sito, codice, password }) {
       `After your first login you can choose your own password with the 🔑 button at the top.`,
     titolo: "Photo gallery", saluto: `Dear ${nome}, here are your login details:`,
     sito: "Website", codice: "Client code",
-    nota: "After your first login you can choose your own password with the 🔑 button at the top. If you lose it, the clinic will give you a new one.",
+    nota: "After your first login you can choose your own password with the 🔑 button at the top. If you lose it, the vets will give you a new one.",
   } : {
     messaggio: `Ciao ${nome}! Ecco i tuoi dati per la galleria foto di ${NOME_CLINICA}:\n\n` +
       `Sito: ${sito}\nCodice cliente: ${codice}\nPassword: ${password}\n\n` +
       `Dopo il primo accesso puoi scegliere una password tua con il pulsante 🔑 in alto.`,
     titolo: "Galleria foto", saluto: `Gentile ${nome}, ecco i suoi dati di accesso:`,
     sito: "Sito", codice: "Codice cliente",
-    nota: "Dopo il primo accesso può scegliere una password sua con il pulsante 🔑 in alto. Se la perde, la clinica gliene darà una nuova.",
+    nota: "Dopo il primo accesso può scegliere una password sua con il pulsante 🔑 in alto. Se la perde, i veterinari gliene daranno una nuova.",
   };
 }
 
