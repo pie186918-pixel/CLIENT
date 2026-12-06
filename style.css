@@ -153,6 +153,13 @@ textarea { min-height: 80px; resize: vertical; }
 .scegli-foto .etichetta { display: block; font-weight: 600; font-size: 1rem; margin-bottom: .3rem; }
 .scegli-foto input[type="file"] { display: none; }
 .due-btn { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.due-btn.tre { grid-template-columns: 1fr 1fr 1fr; }
+.due-btn.tre label.btn { padding-left: .4rem; padding-right: .4rem; }
+.nota-video { margin: .5rem 0 0; }
+.ant video { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid var(--bordo); display: block; background: #000; }
+.icona-video { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff; font-size: 1.2rem; text-shadow: 0 1px 4px #000; pointer-events: none; }
+.foto-video video { display: block; width: 100%; max-height: 460px; background: #000; }
+.miniature video { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 1px solid var(--bordo); background: #000; }
 .due-btn label.btn { margin: 0; font-weight: 600; }
 .scegli-foto .anteprime { margin: .6rem 0 0; }
 .ant { position: relative; display: inline-block; }

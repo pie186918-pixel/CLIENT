@@ -503,16 +503,111 @@ function dialogPassword() {
   };
 }
 
-// Due pulsanti: fotocamera o galleria. Le foto scelte si sommano e si possono togliere.
-function selettoreFoto(p, titolo = tr("Foto", "Photos")) {
+// ---------------------------------------------------------------- video brevi
+// Il video non si carica così com'è: il sito lo "riguarda" su una tela piccola (lato lungo 640 px),
+// senza audio, e lo registra di nuovo a bassa qualità. Si tengono solo i primi 5 secondi.
+// Un video del telefono da 10-15 MB diventa circa 0,3-0,4 MB, quanto una foto o poco più.
+const MAX_SECONDI_VIDEO = 5;
+const LATO_VIDEO = 640;
+const BITRATE_VIDEO = 500_000; // bit al secondo
+const eVideo = (percorso) => /\.(mp4|webm)$/i.test(percorso || "");
+
+function formatoVideo() {
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return null;
+  // MP4 prima (si vede ovunque, anche su iPhone), poi WebM
+  for (const t of ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]) {
+    if (MediaRecorder.isTypeSupported(t)) return t;
+  }
+  return null;
+}
+
+async function comprimiVideo(file, avanzamento = () => {}) {
+  const mime = formatoVideo();
+  if (!mime) {
+    throw new Error(tr("questo browser non riesce a preparare i video. Prova con Chrome o con Safari aggiornato.",
+      "this browser can't prepare videos. Try Chrome or an up-to-date Safari."));
+  }
+  const v = document.createElement("video");
+  v.muted = true; v.playsInline = true; v.preload = "auto";
+  v.setAttribute("muted", ""); v.setAttribute("playsinline", "");
+  // Alcuni browser (Safari) disegnano i fotogrammi solo se il video è nella pagina
+  v.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+  document.body.append(v);
+  const url = URL.createObjectURL(file);
+  v.src = url;
+  try {
+    await new Promise((ok, ko) => {
+      v.onloadeddata = ok;
+      v.onerror = () => ko(new Error(tr("video non leggibile", "can't read this video")));
+    });
+    const s = Math.min(1, LATO_VIDEO / Math.max(v.videoWidth, v.videoHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.max(2, Math.round((v.videoWidth * s) / 2) * 2);
+    c.height = Math.max(2, Math.round((v.videoHeight * s) / 2) * 2);
+    const ctx = c.getContext("2d");
+    const durata = Math.min(MAX_SECONDI_VIDEO, Number.isFinite(v.duration) && v.duration > 0 ? v.duration : MAX_SECONDI_VIDEO);
+
+    const rec = new MediaRecorder(c.captureStream(24), { mimeType: mime, videoBitsPerSecond: BITRATE_VIDEO });
+    const pezzi = [];
+    rec.ondataavailable = (e) => { if (e.data?.size) pezzi.push(e.data); };
+    const finito = new Promise((ok) => (rec.onstop = ok));
+    let attivo = true;
+    const ferma = () => { if (!attivo) return; attivo = false; v.pause(); try { rec.stop(); } catch { /* già fermo */ } };
+
+    const disegna = () => {
+      if (!attivo) return;
+      ctx.drawImage(v, 0, 0, c.width, c.height);
+      avanzamento(Math.min(1, v.currentTime / durata));
+      if (v.currentTime >= durata || v.ended) return ferma();
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(disegna); else requestAnimationFrame(disegna);
+    };
+    v.onended = ferma;
+    await v.play();
+    ctx.drawImage(v, 0, 0, c.width, c.height);
+    rec.start(250);
+    disegna();
+    const sicurezza = setTimeout(ferma, (durata + 4) * 1000);
+    await finito;
+    clearTimeout(sicurezza);
+    const blob = new Blob(pezzi, { type: mime.split(";")[0] });
+    if (!blob.size) throw new Error(tr("video vuoto", "empty video"));
+    return blob;
+  } finally {
+    URL.revokeObjectURL(url);
+    v.remove();
+  }
+}
+
+// Foto o video pronti da caricare: { blob, estensione, tipo }
+async function preparaFile(file, avanzamento) {
+  if (file.type.startsWith("video/")) {
+    const blob = await comprimiVideo(file, avanzamento);
+    return { blob, estensione: blob.type === "video/mp4" ? "mp4" : "webm", tipo: blob.type };
+  }
+  return { blob: await comprimi(file), estensione: "jpg", tipo: "image/jpeg" };
+}
+
+function anteprimaFile(f) {
+  const u = URL.createObjectURL(f);
+  return f.type.startsWith("video/")
+    ? `<video src="${u}#t=0.1" muted playsinline preload="metadata"></video><span class="icona-video" aria-hidden="true">▶</span>`
+    : `<img src="${u}" alt="">`;
+}
+
+// Tre pulsanti: foto, video, galleria. I file scelti si sommano e si possono togliere.
+function selettoreFoto(p, titolo = tr("Foto e video", "Photos and videos")) {
   return `<div class="scegli-foto">
     <span class="etichetta">${esc(titolo)}</span>
-    <div class="due-btn">
-      <label class="btn" for="${p}-camera">📷 ${tr("Scatta foto", "Take photo")}</label>
-      <label class="btn" for="${p}-galleria"> ${tr("Galleria", "Gallery")}</label>
+    <div class="due-btn tre">
+      <label class="btn" for="${p}-camera">📷 ${tr("Foto", "Photo")}</label>
+      <label class="btn" for="${p}-video">🎥 Video</label>
+      <label class="btn" for="${p}-galleria">🖼️ ${tr("Galleria", "Gallery")}</label>
     </div>
     <input id="${p}-camera" type="file" accept="image/*" capture="environment">
-    <input id="${p}-galleria" type="file" accept="image/*" multiple>
+    <input id="${p}-video" type="file" accept="video/*" capture="environment">
+    <input id="${p}-galleria" type="file" accept="image/*,video/*" multiple>
+    <p class="tenue piccolo-t nota-video">${tr(`Video: massimo ${MAX_SECONDI_VIDEO} secondi, senza audio (se è più lungo si tengono i primi ${MAX_SECONDI_VIDEO}).`,
+      `Videos: up to ${MAX_SECONDI_VIDEO} seconds, no sound (longer videos are cut to the first ${MAX_SECONDI_VIDEO}).`)}</p>
     <div class="anteprime" id="${p}-anteprime"></div>
   </div>`;
 }
@@ -522,14 +617,14 @@ function collegaSelettore(p, massimo = Infinity) {
   const disegna = () => {
     const box = $(`#${p}-anteprime`);
     box.innerHTML = scelte.map((f, i) => `<span class="ant">
-      <img src="${URL.createObjectURL(f)}" alt="">
+      ${anteprimaFile(f)}
       <button type="button" class="togli" data-togli="${i}" aria-label="${tr("Togli questa foto", "Remove this photo")}">×</button></span>`).join("");
     $$("[data-togli]", box).forEach((b) => (b.onclick = () => { scelte.splice(+b.dataset.togli, 1); disegna(); }));
   };
-  for (const id of [`${p}-camera`, `${p}-galleria`]) {
+  for (const id of [`${p}-camera`, `${p}-video`, `${p}-galleria`]) {
     const inp = $(`#${id}`);
     inp.onchange = () => {
-      const nuove = [...inp.files];
+      const nuove = [...inp.files].filter((f) => /^(image|video)\//.test(f.type) || /\.(heic|heif)$/i.test(f.name));
       const posto = massimo - scelte.length;
       if (nuove.length > posto) {
         toast(posto > 0
@@ -1266,7 +1361,7 @@ async function paginaAnimale(id) {
   const clinica = stato.ruolo === "clinica";
   const mia = (f) => clinica || f.caricata_da === stato.utente.id;
   const nomeStaff = (uid) => staff.find((s) => s.user_id === uid)?.nome;
-  const puoDisegnare = (f) => dialogoAttivo && (!disegnoDi[f.id] || clinica || disegnoDi[f.id].autore === stato.utente.id);
+  const puoDisegnare = (f) => dialogoAttivo && !eVideo(f.percorso) && (!disegnoDi[f.id] || clinica || disegnoDi[f.id].autore === stato.utente.id);
   const nuova = (f) => clinica && f.autore_ruolo === "proprietario" && "vista_il" in f && !f.vista_il;
   const controllo = an.prossimo_controllo && an.prossimo_controllo >= oggi() ? an.prossimo_controllo : null;
 
@@ -1314,13 +1409,14 @@ async function paginaAnimale(id) {
     </form>
 
     <div class="riga-titolo"><h3>${tr("Andamento", "Progress")} · ${foto.length} ${tr("foto", foto.length === 1 ? "photo" : "photos")}</h3>
-      ${foto.length >= 2 ? `<button class="btn piccolo" id="b-confronta">${tr("Confronta due foto", "Compare two photos")}</button>` : ""}</div>
+      ${foto.filter((f) => !eVideo(f.percorso)).length >= 2 ? `<button class="btn piccolo" id="b-confronta">${tr("Confronta due foto", "Compare two photos")}</button>` : ""}</div>
     <div id="galleria">
       <div class="barra-confronto">${tr("Tocca due foto da confrontare", "Tap two photos to compare")}</div>
       <div class="timeline">${foto.length ? foto.map((f, i) => `
         <article class="foto-card" data-i="${i}">
           <span class="spunta" aria-hidden="true">✓</span>
-          ${url[f.percorso] ? `<div class="foto-img"><img class="foto-base" src="${url[f.percorso]}" alt="${tr("Foto del", "Photo of")} ${fmtData(f.data_foto)}" loading="lazy">
+          ${url[f.percorso] && eVideo(f.percorso) ? `<div class="foto-video"><video src="${url[f.percorso]}#t=0.1" controls playsinline muted loop preload="metadata"></video></div>`
+            : url[f.percorso] ? `<div class="foto-img"><img class="foto-base" src="${url[f.percorso]}" alt="${tr("Foto del", "Photo of")} ${fmtData(f.data_foto)}" loading="lazy">
             ${disegnoDi[f.id] && url[disegnoDi[f.id].percorso] ? `<img class="disegno" src="${url[disegnoDi[f.id].percorso]}" alt="" aria-hidden="true">` : ""}</div>`
             : `<p class="vuoto">${tr("Immagine non disponibile", "Image not available")}</p>`}
           <div class="foto-corpo">
@@ -1457,9 +1553,13 @@ async function paginaAnimale(id) {
     for (const [n, file] of files.entries()) {
       btn.textContent = tr(`Caricamento ${n + 1} di ${files.length}…`, `Uploading ${n + 1} of ${files.length}…`);
       try {
-        const blob = await comprimi(file);
-        const percorso = `${id}/${crypto.randomUUID()}.jpg`;
-        const { error: eu } = await sb.storage.from(BUCKET).upload(percorso, blob, { contentType: "image/jpeg" });
+        const { blob, estensione, tipo } = await preparaFile(file, (x) => {
+          btn.textContent = tr(`Preparo il video ${n + 1} di ${files.length}… ${Math.round(x * 100)}%`,
+            `Preparing video ${n + 1} of ${files.length}… ${Math.round(x * 100)}%`);
+        });
+        btn.textContent = tr(`Caricamento ${n + 1} di ${files.length}…`, `Uploading ${n + 1} of ${files.length}…`);
+        const percorso = `${id}/${crypto.randomUUID()}.${estensione}`;
+        const { error: eu } = await sb.storage.from(BUCKET).upload(percorso, blob, { contentType: tipo });
         if (eu) throw eu;
         const { data: nuova, error: ei } = await sb.from("foto")
           .insert({ animale_id: id, percorso, data_foto: data, note }).select("id").single();
@@ -1730,7 +1830,7 @@ async function paginaCartella(id) {
       <h3 style="margin-bottom:.8rem">Nuova voce</h3>
       <label>Data<input id="v-data" type="date" value="${oggi()}" max="${oggi()}" required></label>
       <label>Note<textarea id="v-nota" placeholder="Es. intervento eseguito, reperti, cose da ricordare per il prossimo controllo…"></textarea></label>
-      ${selettoreFoto("v", "Foto (facoltative, massimo 10)")}
+      ${selettoreFoto("v", "Foto e video (facoltativi, massimo 10)")}
       <button class="btn primario pieno" id="b-salva-voce">Salva nella cartella</button>
     </form>
 
@@ -1742,7 +1842,9 @@ async function paginaCartella(id) {
           <span class="badge privata">🩺 ${esc(nomeStaff(v.autore))}</span>
         </div>
         ${v.nota ? `<p class="foto-note">${esc(v.nota)}</p>` : ""}
-        ${v.percorsi?.length ? `<div class="miniature">${v.percorsi.map((p) => url[p]
+        ${v.percorsi?.length ? `<div class="miniature">${v.percorsi.map((p) => url[p] && eVideo(p)
+          ? `<video src="${url[p]}#t=0.1" controls playsinline muted loop preload="metadata"></video>`
+          : url[p]
           ? `<img src="${url[p]}" alt="Foto del ${fmtData(v.data_voce)}" loading="lazy" data-voce="${i}">`
           : `<span class="tenue piccolo-t">Immagine non disponibile</span>`).join("")}</div>` : ""}
         ${puoEliminare(v) ? `<div class="azioni" style="margin-top:.7rem"><button class="btn piccolo pericolo" data-elimina-voce="${i}">Elimina</button></div>` : ""}
@@ -1763,9 +1865,12 @@ async function paginaCartella(id) {
     for (const [n, file] of files.entries()) {
       btn.textContent = `Caricamento ${n + 1} di ${files.length}…`;
       try {
-        const blob = await comprimi(file);
-        const percorso = `${id}/${crypto.randomUUID()}.jpg`;
-        const { error: eu } = await sb.storage.from(BUCKET_CARTELLA).upload(percorso, blob, { contentType: "image/jpeg" });
+        const { blob, estensione, tipo } = await preparaFile(file, (x) => {
+          btn.textContent = `Preparo il video ${n + 1} di ${files.length}… ${Math.round(x * 100)}%`;
+        });
+        btn.textContent = `Caricamento ${n + 1} di ${files.length}…`;
+        const percorso = `${id}/${crypto.randomUUID()}.${estensione}`;
+        const { error: eu } = await sb.storage.from(BUCKET_CARTELLA).upload(percorso, blob, { contentType: tipo });
         if (eu) throw eu;
         percorsi.push(percorso);
       } catch (err) {

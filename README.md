@@ -68,3 +68,4 @@ e conviene tenere il progetto Supabase in una regione europea.
 - `supabase/aggiornamento-7-privacy.sql`: informativa privacy letta dal cliente e "Da vedere" segnato solo dal veterinario di riferimento.
 - `privacy.js`: testo dell'informativa (BOZZA: la clinica completa le parti tra [parentesi quadre]).
 - La libreria Supabase è fissata alla versione 2.120.0 in `app.js`.
+- `supabase/aggiornamento-8-video.sql`: video brevi. Il sito li comprime prima di caricarli (primi 5 secondi, 640 px, senza audio, circa 0,1-0,4 MB).
