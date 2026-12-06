@@ -55,7 +55,42 @@ function treCifre(): string {
   }
 }
 const nuovoCodice = (animale: string, cliente: string) => `${prefisso(animale, cliente)}-${treCifre()}`;
+
+// Password del personale: casuale e lunga (vede tutti i pazienti)
 const nuovaPassword = () => casuale(10);
+
+// Password iniziale dei clienti: una parola facile + 4 cifre (es. mela4721).
+// Il cliente può cambiarla dal pulsante 🔑 del sito.
+const PAROLE = (
+  "acqua alba albero alce ancora anello ape aquila arancia arco argento aria " +
+  "banana barca basilico bosco bottone brezza bruco cacao calma camino campo " +
+  "candela canoa capra carota casa castoro cavallo cedro cervo chiave cielo " +
+  "ciliegia cigno colle coniglio corallo cotone criceto cuore cuscino delfino " +
+  "duna edera faro farfalla fata fico fiore fiume foglia fragola frutta fungo " +
+  "gabbiano gatto gelato geco giglio giraffa giugno grano grillo gufo isola " +
+  "kiwi lago lampone lana lepre limone lince luna lupo mandorla mango mare " +
+  "margherita marmotta mela melone menta miele mirtillo molo montagna mora " +
+  "nave neve nido noce nuvola oasi oca oliva onda orso orto ostrica pane panda " +
+  "papavero parco passero pera perla pesca pino pioggia ponte porto prato " +
+  "quercia radice rana riccio riso roccia rosa rubino salvia sasso scoiattolo " +
+  "sedano sentiero sole sorriso stella tartaruga tigre timo topo torta trifoglio " +
+  "tulipano uva valle vela vento viola volpe zebra zucca"
+).split(" ");
+function quattroCifre(): string {
+  const limite = 65536 - (65536 % 9000);
+  for (;;) {
+    const [n] = crypto.getRandomValues(new Uint16Array(1));
+    if (n < limite) return String(1000 + (n % 9000));
+  }
+}
+function unaParola(): string {
+  const limite = 65536 - (65536 % PAROLE.length);
+  for (;;) {
+    const [n] = crypto.getRandomValues(new Uint16Array(1));
+    if (n < limite) return PAROLE[n % PAROLE.length];
+  }
+}
+const passwordCliente = () => `${unaParola()}${quattroCifre()}`;
 const emailDa = (codice: string) => `${codice.toLowerCase()}@${EMAIL_DOMINIO}`;
 
 Deno.serve(async (req) => {
@@ -150,7 +185,7 @@ Deno.serve(async (req) => {
       if (!nome) return json({ errore: "Manca il nome del cliente" }, 400);
 
       const animale = String(body.animale ?? "").trim();
-      const password = nuovaPassword();
+      const password = passwordCliente();
       let codice = "";
       let userId = "";
       for (let i = 0; i < 25 && !userId; i++) {
@@ -186,7 +221,7 @@ Deno.serve(async (req) => {
 
     // ---------- Nuova password ----------
     if (body.azione === "reset") {
-      const password = nuovaPassword();
+      const password = passwordCliente();
       if (cliente.user_id) {
         const { error } = await admin.auth.admin.updateUserById(cliente.user_id, { password });
         if (error) throw error;
