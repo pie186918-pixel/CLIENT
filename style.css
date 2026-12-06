@@ -143,6 +143,7 @@ textarea { min-height: 80px; resize: vertical; }
 .voce .info strong { display: block; }
 .voce .info span { color: var(--tenue); font-size: .95rem; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .voce .freccia { color: var(--tenue); }
+.voce .info span .codice { display: inline; }
 .codice { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .04em; }
 .azioni { display: flex; gap: .5rem; flex-wrap: wrap; }
 

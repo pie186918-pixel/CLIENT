@@ -9,6 +9,20 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 // Deve essere uguale a EMAIL_DOMINIO in config.js
 const EMAIL_DOMINIO = "clienti.vetgallery.app";
+// Il personale entra con un nome utente (es. mario.rossi); dietro c'è un'email interna mai usata
+const STAFF_DOMINIO = EMAIL_DOMINIO.replace(/^clienti\./, "staff.");
+const emailStaff = (utente: string) => `${utente}@${STAFF_DOMINIO}`;
+const utenteValido = (u: string) => /^[a-z0-9]+(\.[a-z0-9]+)*$/.test(u) && u.length >= 3 && u.length <= 40;
+
+// deno-lint-ignore no-explicit-any
+async function utenteLibero(admin: any, base: string): Promise<string> {
+  for (let n = 2; n < 50; n++) {
+    const prova = `${base}${n}`;
+    const { data } = await admin.from("staff").select("user_id").eq("email", emailStaff(prova)).maybeSingle();
+    if (!data) return prova;
+  }
+  return `${base}${Date.now() % 1000}`;
+}
 
 // Niente caratteri che si confondono (0/O, 1/I/L)
 const ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -129,21 +143,21 @@ Deno.serve(async (req) => {
 
       if (body.azione === "crea_staff") {
         const nome = String(body.nome ?? "").trim();
-        const email = String(body.email ?? "").trim().toLowerCase();
+        const utente = String(body.utente ?? "").trim().toLowerCase();
         const ruolo = body.ruolo === "responsabile" ? "responsabile" : "veterinario";
-        if (!nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-          return json({ errore: "Inserisci nome ed email validi" }, 400);
+        if (!nome) return json({ errore: "Inserisci nome e cognome" }, 400);
+        if (!utenteValido(utente)) {
+          return json({ errore: "Nome utente non valido: solo lettere minuscole, numeri e punti (es. mario.rossi)" }, 400);
         }
-        if (email.endsWith("@" + EMAIL_DOMINIO)) {
-          return json({ errore: "Questa email non si può usare" }, 400);
-        }
+        const email = emailStaff(utente);
         const password = nuovaPassword();
         const { data, error } = await admin.auth.admin.createUser({
           email, password, email_confirm: true, user_metadata: { tipo: "staff", nome },
         });
         if (error) {
           if (/already|exists|registered/i.test(error.message)) {
-            return json({ errore: "Esiste già un account con questa email" }, 409);
+            const suggerimento = await utenteLibero(admin, utente);
+            return json({ errore: `Il nome utente ${utente} è già usato. Proposta: ${suggerimento}`, suggerimento }, 409);
           }
           throw error;
         }
@@ -153,7 +167,7 @@ Deno.serve(async (req) => {
           await admin.auth.admin.deleteUser(data.user.id);
           throw ei;
         }
-        return json({ nome, email, ruolo, password });
+        return json({ nome, utente, ruolo, password });
       }
 
       const { data: membro } = await admin
@@ -165,7 +179,26 @@ Deno.serve(async (req) => {
         const password = nuovaPassword();
         const { error } = await admin.auth.admin.updateUserById(membro.user_id, { password });
         if (error) throw error;
-        return json({ nome: membro.nome, email: membro.email, ruolo: membro.ruolo, password });
+        return json({ nome: membro.nome, utente: membro.email, ruolo: membro.ruolo, password });
+      }
+
+      // Account vecchio con email vera -> nome utente (la password resta la stessa)
+      if (body.azione === "utente_staff") {
+        const utente = String(body.utente ?? "").trim().toLowerCase();
+        if (!utenteValido(utente)) {
+          return json({ errore: "Nome utente non valido: solo lettere minuscole, numeri e punti (es. mario.rossi)" }, 400);
+        }
+        const email = emailStaff(utente);
+        const { error } = await admin.auth.admin.updateUserById(membro.user_id, { email, email_confirm: true });
+        if (error) {
+          if (/already|exists|registered/i.test(error.message)) {
+            const suggerimento = await utenteLibero(admin, utente);
+            return json({ errore: `Il nome utente ${utente} è già usato. Proposta: ${suggerimento}`, suggerimento }, 409);
+          }
+          throw error;
+        }
+        await admin.from("staff").update({ email }).eq("user_id", membro.user_id);
+        return json({ ok: true, utente });
       }
 
       if (body.azione === "elimina_staff") {

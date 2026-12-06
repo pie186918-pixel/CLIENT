@@ -10,6 +10,16 @@ const sb = configurato ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 const BUCKET = "foto";
 const BUCKET_CARTELLA = "cartella"; // cartella chirurgica: solo personale
 
+// Il personale entra con un nome utente (es. mario.rossi). Dietro c'è un'email interna mai usata.
+// Gli account vecchi con un'email vera continuano a funzionare.
+const STAFF_DOMINIO = EMAIL_DOMINIO.replace(/^clienti\./, "staff.");
+const nomeUtente = (email) => String(email || "").replace(new RegExp(`@${STAFF_DOMINIO.replace(/\./g, "\\.")}$`), "");
+const haNomeUtente = (email) => String(email || "").endsWith("@" + STAFF_DOMINIO);
+// "Dott.ssa Maria Rossi" -> "maria.rossi"
+const proponiUtente = (nome) => String(nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/\b(dott\.ssa|dr\.ssa|dottoressa|dottore|dott|dr|prof)(\.|\b)/g, " ")
+  .replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean).join(".");
+
 const stato = { utente: null, ruolo: null, cliente: null, nome: "", msgLogin: "" };
 
 // ---------------------------------------------------------------- utilità
@@ -421,7 +431,7 @@ async function comprimi(file, max = 1600, qualita = 0.85) {
 // ---------------------------------------------------------------- cambio password (clienti e personale)
 function dialogPassword() {
   const chi = stato.ruolo === "clinica"
-    ? esc(stato.utente.email)
+    ? esc(nomeUtente(stato.utente.email))
     : `${tr("codice", "code")} <span class="codice">${esc(stato.cliente?.codice || "")}</span>`;
   const d = apriDialog(`
     <div class="d-testa"><h3>🔑 ${tr("Cambia password", "Change password")}</h3><button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
@@ -582,7 +592,7 @@ function paginaLogin() {
       <p class="sub">${clinica ? "Accesso personale della clinica" : t("Le foto del tuo animale", "Your pet's photos")}</p>
       <form id="f-login" class="card form-login" novalidate>
         ${clinica
-          ? `<label>Email<input id="i-user" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="nome@clinica.it" required></label>`
+          ? `<label>Nome utente<input id="i-user" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="nome.cognome" required></label>`
           : `<label>${t("Codice cliente", "Client code")}
               <input id="i-user" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="${t("Es. FIDO-482", "E.g. FIDO-482")}" required>
             </label>`}
@@ -622,10 +632,14 @@ function paginaLogin() {
       const valore = $("#i-user").value.trim();
       const password = $("#i-pass").value;
       if (!valore || !password) { msg.textContent = t("Scrivi codice e password.", "Please enter your code and password."); return; }
-      if (clinica && !valore.includes("@")) { msg.textContent = "Per il personale serve l'email. I clienti tornano indietro con “Sono un cliente”."; return; }
-      if (!clinica && valore.includes("@")) { msg.textContent = t("Sembra un'email: se sei del personale usa “Accesso personale clinica” qui sotto.",
-        "That looks like an email: clinic staff should use “Clinic staff login” below."); return; }
-      const emails = clinica ? [valore] : codiciPossibili(valore).map((c) => `${c.toLowerCase()}@${EMAIL_DOMINIO}`);
+      if (!clinica && (valore.includes("@") || /^[a-z]+\.[a-z]/i.test(valore))) {
+        msg.textContent = t("Sembra un accesso del personale: in quel caso usa “Accesso personale clinica” qui sotto.",
+          "That looks like a staff login: clinic staff should use “Clinic staff login” below.");
+        return;
+      }
+      const emails = clinica
+        ? [valore.includes("@") ? valore.toLowerCase() : `${valore.toLowerCase()}@${STAFF_DOMINIO}`]
+        : codiciPossibili(valore).map((c) => `${c.toLowerCase()}@${EMAIL_DOMINIO}`);
       const btn = e.submitter || $("#f-login button[type=submit]");
       btn.disabled = true; btn.textContent = t("Accesso…", "Logging in…"); msg.textContent = "";
       let data, error;
@@ -637,7 +651,7 @@ function paginaLogin() {
         btn.disabled = false; btn.textContent = t("Entra", "Log in");
         msg.textContent = error.status === 429
           ? t("Troppi tentativi. Aspetta qualche minuto e riprova.", "Too many attempts. Wait a few minutes and try again.")
-          : clinica ? "Email o password non corrette."
+          : clinica ? "Nome utente o password non corretti."
           : t("Codice o password non corretti. Controlla di averli scritti come nel messaggio della clinica.",
             "Wrong code or password. Check that you typed them exactly as in the clinic's message.");
         return;
@@ -905,16 +919,18 @@ async function paginaGestione() {
       <li class="voce" style="flex-wrap:wrap">
         <span class="ico" aria-hidden="true">${s.ruolo === "responsabile" ? "⭐" : "🩺"}</span>
         <span class="info"><strong>${esc(s.nome || "—")}${s.user_id === io ? " (tu)" : ""}</strong>
-          <span>${esc(s.email || "")} · ${s.ruolo === "responsabile" ? "Responsabile" : "Veterinario"}</span></span>
-        ${s.user_id === io ? "" : `<span class="azioni">
+          <span><span class="codice">${esc(nomeUtente(s.email))}</span> · ${s.ruolo === "responsabile" ? "Responsabile" : "Veterinario"}</span></span>
+        <span class="azioni">${haNomeUtente(s.email) ? "" : `<button class="btn piccolo" data-utente="${s.user_id}">Passa a nome utente</button>`}
+        ${s.user_id === io ? "" : `
           <button class="btn piccolo" data-reset="${s.user_id}">Nuova password</button>
-          <button class="btn piccolo pericolo" data-rimuovi="${s.user_id}">Rimuovi</button></span>`}
+          <button class="btn piccolo pericolo" data-rimuovi="${s.user_id}">Rimuovi</button>`}</span>
       </li>`).join("")}</ul>
 
     <form class="card" id="f-staff">
       <h3 style="margin-bottom:.8rem">Aggiungi veterinario</h3>
-      <label>Nome<input name="nome" required autocomplete="off" placeholder="Es. Dott.ssa Bianchi"></label>
-      <label>Email<input name="email" type="email" required autocomplete="off" placeholder="Servirà per entrare"></label>
+      <label>Nome e cognome<input name="nome" id="s-nome" required autocomplete="off" placeholder="Es. Dott.ssa Maria Bianchi"></label>
+      <label>Nome utente<input name="utente" id="s-utente" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="maria.bianchi"></label>
+      <p class="tenue piccolo-t" style="margin:-.5rem 0 .9rem">Si compila da solo. Servirà per entrare: solo lettere minuscole, numeri e punti.</p>
       <label>Ruolo<select name="ruolo">
         <option value="veterinario">Veterinario — crea clienti e carica foto</option>
         <option value="responsabile">Responsabile — anche gestione del personale</option>
@@ -923,22 +939,70 @@ async function paginaGestione() {
       <button class="btn primario">Crea account</button>
     </form>`));
 
+  // Il nome utente si propone da solo finché non lo si cambia a mano
+  let utenteToccato = false;
+  $("#s-utente").oninput = () => { utenteToccato = true; };
+  $("#s-nome").oninput = () => { if (!utenteToccato) $("#s-utente").value = proponiUtente($("#s-nome").value); };
+
   $("#f-staff").onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
     const btn = e.submitter;
+    const utente = f.get("utente").trim().toLowerCase();
+    if (!/^[a-z0-9]+(\.[a-z0-9]+)*$/.test(utente) || utente.length < 3) {
+      $("#msg-staff").textContent = "Nome utente non valido: solo lettere minuscole, numeri e punti (es. mario.rossi).";
+      return;
+    }
     btn.disabled = true; btn.textContent = "Creazione…"; $("#msg-staff").textContent = "";
     try {
-      const r = await chiamaFunzione({
-        azione: "crea_staff", nome: f.get("nome").trim(), email: f.get("email").trim(), ruolo: f.get("ruolo"),
-      });
+      const r = await chiamaFunzione({ azione: "crea_staff", nome: f.get("nome").trim(), utente, ruolo: f.get("ruolo") });
       await paginaGestione();
       mostraCredenzialiStaff(r);
     } catch (err) {
-      $("#msg-staff").textContent = err.message;
+      const m = err.message.match(/Proposta: (\S+)/);
+      if (m) { $("#s-utente").value = m[1]; utenteToccato = true; }
+      $("#msg-staff").textContent = err.message.includes("email") || err.message.includes("Inserisci nome ed")
+        ? "Va aggiornata la funzione gestione-clienti- su Supabase per usare i nomi utente."
+        : err.message;
       btn.disabled = false; btn.textContent = "Crea account";
     }
   };
+
+  // Account vecchi con email -> nome utente
+  $$("[data-utente]").forEach((b) => (b.onclick = () => {
+    const s = staff.find((x) => x.user_id === b.dataset.utente);
+    const d = apriDialog(`
+      <div class="d-testa"><h3>Nome utente · ${esc(s.nome || "")}</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+      <form id="f-utente">
+        <p class="tenue" style="margin-top:0">Ora entra con <b>${esc(s.email)}</b>. Dopo entrerà con il nome utente. La password non cambia.</p>
+        <label>Nuovo nome utente<input id="u-nuovo" value="${esc(proponiUtente(s.nome))}" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+        <p class="msg" id="msg-utente"></p>
+        <div class="d-azioni"><button type="button" class="btn" data-chiudi>Annulla</button><button class="btn primario">Salva</button></div>
+      </form>`);
+    $("#f-utente", d).onsubmit = async (e) => {
+      e.preventDefault();
+      const utente = $("#u-nuovo", d).value.trim().toLowerCase();
+      const msg = $("#msg-utente", d);
+      if (!/^[a-z0-9]+(\.[a-z0-9]+)*$/.test(utente) || utente.length < 3) {
+        msg.textContent = "Solo lettere minuscole, numeri e punti (es. mario.rossi).";
+        return;
+      }
+      e.submitter.disabled = true;
+      try {
+        await chiamaFunzione({ azione: "utente_staff", user_id: s.user_id, utente });
+        d.close();
+        toast(`D'ora in poi ${s.nome || "l'account"} entra con ${utente}`);
+        if (s.user_id === io) toast(`D'ora in poi entri con ${utente}`);
+        paginaGestione();
+      } catch (err) {
+        const m = err.message.match(/Proposta: (\S+)/);
+        if (m) $("#u-nuovo", d).value = m[1];
+        msg.textContent = /sconosciuta/i.test(err.message)
+          ? "Va aggiornata la funzione gestione-clienti- su Supabase." : err.message;
+        e.submitter.disabled = false;
+      }
+    };
+  }));
 
   $$("[data-reset]").forEach((b) => (b.onclick = async () => {
     const s = staff.find((x) => x.user_id === b.dataset.reset);
@@ -961,15 +1025,16 @@ async function paginaGestione() {
   }));
 }
 
-function mostraCredenzialiStaff({ nome, email, password }) {
+function mostraCredenzialiStaff({ nome, utente, email, password }) {
   const sito = location.origin + location.pathname;
+  const nu = nomeUtente(utente || email);
   const testo = `Ciao ${nome}! Ecco il tuo accesso all'area clinica della galleria foto di ${NOME_CLINICA}:\n\n` +
-    `Sito: ${sito}\nScheda: Clinica\nEmail: ${email}\nPassword: ${password}\n\n` +
+    `Sito: ${sito}\n(in basso tocca "Accesso personale clinica")\nNome utente: ${nu}\nPassword: ${password}\n\n` +
     `Dopo il primo accesso puoi scegliere una password tua con il pulsante 🔑 in alto.`;
   const d = apriDialog(`
     <div class="d-testa"><h3>Accesso · ${esc(nome)}</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
     <div class="credenziali">
-      <div><span>Email</span><span class="codice" style="font-size:1rem">${esc(email)}</span></div>
+      <div><span>Nome utente</span><span class="codice">${esc(nu)}</span></div>
       <div><span>Password</span><span class="codice">${esc(password)}</span></div>
     </div>
     <p class="avviso">La password si vede solo adesso. Consegnala ora: se la perde, ne generi una nuova da qui.</p>
