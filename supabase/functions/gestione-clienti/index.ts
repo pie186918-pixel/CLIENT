@@ -282,8 +282,14 @@ Deno.serve(async (req) => {
       const ids = (animali ?? []).map((a) => a.id);
       if (ids.length) {
         const { data: foto } = await admin
-          .from("foto").select("percorso").in("animale_id", ids);
+          .from("foto").select("id, percorso").in("animale_id", ids);
         const percorsi = (foto ?? []).map((f) => f.percorso);
+        // Disegni sulle foto (se l'aggiornamento 6 è installato)
+        if (foto?.length) {
+          const { data: dis } = await admin
+            .from("disegni").select("percorso").in("foto_id", foto.map((f) => f.id));
+          percorsi.push(...(dis ?? []).map((d) => d.percorso));
+        }
         for (let i = 0; i < percorsi.length; i += 100) {
           await admin.storage.from("foto").remove(percorsi.slice(i, i + 100));
         }

@@ -74,6 +74,41 @@ Deno.serve(async (req) => {
         titolo = "Prova notifiche";
         testo = "Se vedi questo messaggio, le notifiche funzionano.";
       }
+    } else if (body.richiesta || body.commento) {
+      // Solo la clinica chiede foto e scrive risposte
+      const { data: io } = await admin.from("staff").select("user_id").eq("user_id", ud.user.id).maybeSingle();
+      if (!io) return json({ errore: "Solo la clinica può farlo" }, 403);
+
+      let animaleId = String(body.richiesta ?? "");
+      let messaggio = "";
+      if (body.commento) {
+        const { data: c } = await admin
+          .from("commenti").select("testo, foto_id, foto(animale_id)").eq("id", body.commento).maybeSingle();
+        if (!c) return json({ errore: "Risposta non trovata" }, 404);
+        // deno-lint-ignore no-explicit-any
+        animaleId = (c as any).foto?.animale_id ?? "";
+        messaggio = String(c.testo ?? "");
+        tag = `commento-${c.foto_id}`;
+      }
+      const { data: an } = await admin
+        .from("animali").select("id, nome, clienti(user_id)").eq("id", animaleId).maybeSingle();
+      // deno-lint-ignore no-explicit-any
+      const proprietario = (an as any)?.clienti?.user_id;
+      if (!an || !proprietario) return json({ inviate: 0, destinatari: 0, dispositivi: 0, errori: [] });
+
+      destinatari = [proprietario];
+      percorso = `./#/animale/${an.id}`;
+      const en = (await linguaDi(admin, proprietario)) === "en";
+      const breve = messaggio.length > 120 ? messaggio.slice(0, 117) + "…" : messaggio;
+      if (body.richiesta) {
+        tag = `richiesta-${an.id}`;
+        titolo = en ? `New photo needed for ${an.nome}` : `Serve una nuova foto di ${an.nome}`;
+        testo = en ? "The clinic asks you to upload a new photo. Tap here to open the gallery."
+          : "La clinica ti chiede di caricare una nuova foto. Tocca qui per aprire la galleria.";
+      } else {
+        titolo = en ? `Message from the clinic about ${an.nome}` : `Messaggio della clinica su ${an.nome}`;
+        testo = breve;
+      }
     } else {
       const { data: foto } = await admin
         .from("foto")

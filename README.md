@@ -63,3 +63,5 @@ e conviene tenere il progetto Supabase in una regione europea.
 - `supabase/aggiornamento-4-lingua.sql`: lingua del cliente (italiano/inglese).
 - `supabase/aggiornamento-5-spazio.sql`: riquadro **Spazio per le foto** in Gestione (solo personale).
   Nella cartella chirurgica si caricano al massimo 10 foto per voce.
+- `supabase/aggiornamento-6-dialogo.sql`: foto **Da vedere** per la clinica, **Chiedi una foto**, risposte della clinica sotto le foto,
+  **prossimo controllo** e **disegni** sulle foto. Vanno ridistribuite le funzioni `notifiche` e `gestione-clienti`.

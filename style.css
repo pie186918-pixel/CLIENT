@@ -133,6 +133,7 @@ textarea { min-height: 80px; resize: vertical; }
 .spunta-filtro { display: flex; align-items: center; gap: .5rem; font-weight: 500; margin: 0 0 1rem; cursor: pointer; }
 .spunta-filtro input { width: 20px; height: 20px; margin: 0; accent-color: var(--primario); }
 .lista { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.lista > li { min-width: 0; }
 .voce {
   display: flex; align-items: center; gap: .9rem; text-decoration: none; color: inherit;
   background: var(--card); border: 1px solid var(--bordo); border-radius: var(--r); padding: .85rem 1rem;
@@ -165,7 +166,7 @@ textarea { min-height: 80px; resize: vertical; }
 .timeline { display: grid; gap: 1rem; }
 .foto-card { background: var(--card); border: 1px solid var(--bordo); border-radius: var(--r); overflow: hidden; box-shadow: var(--ombra); position: relative; }
 .foto-card.selez { outline: 3px solid var(--primario); outline-offset: -3px; }
-.foto-card img { display: block; width: 100%; max-height: 460px; object-fit: cover; background: var(--bg); cursor: zoom-in; }
+.foto-card img { display: block; width: 100%; max-height: 460px; object-fit: cover; background: var(--bg); }
 .confronto-attivo .foto-card img { cursor: pointer; }
 .foto-corpo { padding: .8rem 1rem 1rem; }
 .foto-riga { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
@@ -191,6 +192,41 @@ textarea { min-height: 80px; resize: vertical; }
 .voce-cartella { margin-bottom: 0; }
 .miniature { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: .5rem; margin-top: .7rem; }
 .miniature img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 1px solid var(--bordo); cursor: zoom-in; background: var(--bg); }
+
+/* ---------- Da vedere, richieste, risposte, disegni ---------- */
+.da-vedere { border-color: var(--primario); }
+.conta { background: var(--pericolo); color: #fff; font-weight: 700; border-radius: 99px; min-width: 28px; padding: .1rem .55rem; text-align: center; }
+.tutto-visto { color: var(--tenue); margin: 0 0 1rem; font-size: .95rem; }
+.badge.nuova { color: #fff; background: var(--pericolo); }
+.richiesta { border: 2px solid var(--proprietario); background: var(--proprietario-chiaro); }
+.richiesta strong { font-size: 1.08rem; }
+.controllo { font-size: 1.05rem; }
+.riga-strumento { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.riga-data { display: flex; gap: .5rem; align-items: center; }
+.riga-data input { flex: 1; max-width: 220px; }
+.foto-img { position: relative; cursor: zoom-in; }
+.foto-card .foto-img img { display: block; width: 100%; max-height: 460px; object-fit: cover; }
+.foto-img .disegno, .zoom-box .disegno { position: absolute; inset: 0; width: 100%; height: 100%; background: none !important; pointer-events: none; }
+.foto-card .foto-img .disegno { object-fit: cover; }
+.zoom-box { position: relative; }
+.zoom-box .disegno { object-fit: contain; }
+.confronto .zoom-box .disegno { object-fit: cover; border-radius: 12px; }
+.commento { margin-top: .7rem; background: var(--clinica-chiaro); border-radius: 12px; padding: .6rem .8rem; }
+.commento-testa { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-size: .95rem; }
+.commento-testa strong { color: var(--clinica); margin-right: auto; }
+.commento-testa span { color: var(--tenue); }
+.commento p { margin: .3rem 0 0; white-space: pre-wrap; font-size: 1.02rem; }
+.chiudi.piccola { width: 30px; height: 30px; font-size: 1.1rem; }
+.form-risposta { margin-top: .7rem; }
+.form-risposta textarea { margin-top: 0; }
+.editor-cornice { background: #000; border-radius: 12px; text-align: center; line-height: 0; }
+.editor-box { position: relative; display: inline-block; }
+.editor-box img { display: block; width: auto; height: auto; max-width: 100%; max-height: 65vh; }
+.editor-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.editor-strumenti { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; }
+.editor-strumenti .spazio { flex: 1; }
+.colore { width: 40px; height: 40px; border-radius: 99px; border: 3px solid var(--bordo); cursor: pointer; }
+.colore.attivo { border-color: var(--testo); box-shadow: 0 0 0 2px var(--card) inset; }
 
 /* ---------- Spazio usato ---------- */
 .riga-spazio { display: flex; justify-content: space-between; gap: .75rem; flex-wrap: wrap; align-items: baseline; }

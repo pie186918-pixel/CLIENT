@@ -673,22 +673,68 @@ function paginaLogin() {
   disegna();
 }
 
+// Foto caricate dai proprietari che nessuno della clinica ha ancora aperto (aggiornamento 6)
+async function fotoDaVedere() {
+  try {
+    const { data, error } = await sb.from("foto")
+      .select("id, animale_id, creato_il, animali(nome, specie, veterinario_id, clienti(nome))")
+      .is("vista_il", null).eq("autore_ruolo", "proprietario")
+      .order("creato_il", { ascending: false }).limit(300);
+    return error ? null : data;
+  } catch { return null; }
+}
+
+function quandoFa(iso) {
+  const min = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (min < 1) return "adesso";
+  if (min < 60) return `${min} min fa`;
+  const ore = Math.round(min / 60);
+  if (ore < 24) return `${ore} ${ore === 1 ? "ora" : "ore"} fa`;
+  const g = Math.round(ore / 24);
+  return g === 1 ? "ieri" : `${g} giorni fa`;
+}
+
 async function paginaClienti() {
-  const { data: clienti, error } = await sb
-    .from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie, veterinario_id)").order("nome");
+  const [{ data: clienti, error }, nuove] = await Promise.all([
+    sb.from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie, veterinario_id)").order("nome"),
+    fotoDaVedere(),
+  ]);
   if (error) throw error;
 
   mostra(layout(`
     ${cardInstalla()}${cardNotifiche()}
+    <div id="da-vedere"></div>
     <div class="riga-titolo"><h2>Clienti</h2>
       <button class="btn primario" id="b-nuovo">+ Nuovo cliente</button></div>
     <input id="cerca" class="cerca" type="search" placeholder="Cerca cliente, animale o codice…" aria-label="Cerca">
     <label class="spunta-filtro"><input type="checkbox" id="solo-miei"> Solo i miei pazienti</label>
     <ul class="lista" id="lista"></ul>`));
 
+  const disegnaDaVedere = (miei) => {
+    if (!nuove) { $("#da-vedere").innerHTML = ""; return; }
+    const perAnimale = new Map();
+    for (const f of nuove) {
+      if (miei && f.animali?.veterinario_id !== stato.utente.id) continue;
+      const g = perAnimale.get(f.animale_id) || { an: f.animali, quante: 0, ultima: f.creato_il };
+      g.quante++;
+      perAnimale.set(f.animale_id, g);
+    }
+    const totale = [...perAnimale.values()].reduce((t, g) => t + g.quante, 0);
+    $("#da-vedere").innerHTML = totale ? `<div class="card da-vedere">
+      <div class="riga-titolo" style="margin-bottom:.6rem"><h3>📷 Da vedere</h3><span class="conta">${totale}</span></div>
+      <ul class="lista">${[...perAnimale.entries()].map(([aid, g]) => `
+        <li><a class="voce" href="#/animale/${aid}">
+          <span class="ico" aria-hidden="true">${icona(g.an?.specie)}</span>
+          <span class="info"><strong>${esc(g.an?.nome || "")}</strong>
+            <span>${esc(g.an?.clienti?.nome || "")} · ${g.quante} ${g.quante === 1 ? "foto nuova" : "foto nuove"} · ${quandoFa(g.ultima)}</span></span>
+          <span class="freccia">›</span></a></li>`).join("")}</ul></div>`
+      : `<p class="tutto-visto">✓ Nessuna foto nuova da vedere${miei ? " tra i tuoi pazienti" : ""}</p>`;
+  };
+
   const disegna = () => {
     const q = $("#cerca").value.trim().toLowerCase();
     const miei = $("#solo-miei").checked;
+    disegnaDaVedere(miei);
     const trovati = clienti
       .filter((c) => !miei || c.animali.some((a) => a.veterinario_id === stato.utente.id))
       .filter((c) => !q || [c.nome, c.codice, c.telefono, ...c.animali.map((a) => a.nome)]
@@ -1130,18 +1176,36 @@ async function paginaMieiAnimali() {
 
 async function paginaAnimale(id) {
   const { data: an, error } = await sb
-    .from("animali").select("id, nome, specie, razza, cliente_id, veterinario_id, clienti(nome)").eq("id", id).maybeSingle();
+    .from("animali").select("*, clienti(nome)").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!an) throw new Error(tr("Animale non trovato", "Pet not found"));
+  const dialogoAttivo = "prossimo_controllo" in an; // aggiornamento 6 installato
   const staff = stato.ruolo === "clinica" ? await elencoStaff() : [];
   const { data: foto, error: e2 } = await sb
     .from("foto").select("*").eq("animale_id", id)
     .order("data_foto", { ascending: false }).order("creato_il", { ascending: false });
   if (e2) throw e2;
-  const url = await urlFirmati(foto.map((f) => f.percorso));
+  // Risposte della clinica e disegni (aggiornamento 6): se mancano, la pagina funziona lo stesso
+  const ids = foto.map((f) => f.id);
+  let commenti = [];
+  let disegni = [];
+  if (dialogoAttivo && ids.length) {
+    const [rc, rd] = await Promise.all([
+      sb.from("commenti").select("*").in("foto_id", ids).order("creato_il"),
+      sb.from("disegni").select("*").in("foto_id", ids),
+    ]);
+    if (!rc.error) commenti = rc.data || [];
+    if (!rd.error) disegni = rd.data || [];
+  }
+  const disegnoDi = Object.fromEntries(disegni.map((d) => [d.foto_id, d]));
+  const url = await urlFirmati([...foto.map((f) => f.percorso), ...disegni.map((d) => d.percorso)]);
   const primo = foto.length ? foto.reduce((m, f) => (f.data_foto < m ? f.data_foto : m), foto[0].data_foto) : null;
   const clinica = stato.ruolo === "clinica";
   const mia = (f) => clinica || f.caricata_da === stato.utente.id;
+  const nomeStaff = (uid) => staff.find((s) => s.user_id === uid)?.nome;
+  const puoDisegnare = (f) => dialogoAttivo && (!disegnoDi[f.id] || clinica || disegnoDi[f.id].autore === stato.utente.id);
+  const nuova = (f) => clinica && f.autore_ruolo === "proprietario" && "vista_il" in f && !f.vista_il;
+  const controllo = an.prossimo_controllo && an.prossimo_controllo >= oggi() ? an.prossimo_controllo : null;
 
   mostra(layout(`
     ${cardInstalla()}${clinica ? "" : cardNotifiche()}
@@ -1151,9 +1215,31 @@ async function paginaAnimale(id) {
         <span class="tenue piccolo-t">${esc([specie(an.specie), an.razza].filter(Boolean).join(" · "))}${clinica && an.clienti ? ` · ${esc(an.clienti.nome)}` : ""}</span></div>
     </div>
     ${clinica ? schedeAnimale(id, "galleria") : ""}
+    ${!clinica && an.foto_richiesta_il ? `<div class="card richiesta">
+      <strong>📷 ${tr(`La clinica ti chiede una nuova foto di ${esc(an.nome)}`, `The clinic asks for a new photo of ${esc(an.nome)}`)}</strong>
+      <p class="piccolo-t" style="margin:.3rem 0 .7rem">${tr("Scattala con la stessa luce e distanza delle altre.", "Take it with the same light and distance as the others.")}</p>
+      <a class="btn primario" href="#f-foto" id="b-vai-carica">${tr("Carica la foto", "Upload the photo")}</a></div>` : ""}
+    ${!clinica && controllo ? `<div class="card controllo">📅 ${tr("Prossimo controllo in clinica", "Next check-up at the clinic")}: <strong>${fmtData(controllo)}</strong></div>` : ""}
     ${clinica ? `<div class="card"><label style="margin:0">Veterinario di riferimento
       <select id="sel-vet">${opzioniVeterinari(staff, an.veterinario_id)}</select></label>
       <p class="tenue piccolo-t" style="margin:.4rem 0 0">Riceve l'avviso quando il proprietario carica una foto. Se non c'è nessuno, l'avviso va ai responsabili.</p></div>` : ""}
+    ${clinica && dialogoAttivo ? `<div class="card strumenti-clinica">
+      <div class="riga-strumento">
+        <div><strong>Nuova foto dal proprietario</strong>
+          <p class="tenue piccolo-t" style="margin:.2rem 0 0">${an.foto_richiesta_il
+            ? `Richiesta inviata ${fmtData(an.foto_richiesta_il.slice(0, 10))} · in attesa`
+            : "Il proprietario riceve una notifica e un avviso in alto nella galleria."}</p></div>
+        ${an.foto_richiesta_il
+          ? `<button class="btn piccolo" id="b-annulla-richiesta">Annulla richiesta</button>`
+          : `<button class="btn primario piccolo" id="b-chiedi-foto">📷 Chiedi una foto</button>`}
+      </div>
+      <label style="margin:1rem 0 0">Prossimo controllo (facoltativo)
+        <span class="riga-data"><input type="date" id="i-controllo" value="${an.prossimo_controllo || ""}" min="${oggi()}">
+        ${an.prossimo_controllo ? `<button type="button" class="btn piccolo" id="b-togli-controllo">Togli</button>` : ""}</span></label>
+      <p class="tenue piccolo-t" style="margin:.4rem 0 0">Il proprietario vede la data in alto nella sua galleria.</p>
+    </div>` : ""}
+    ${clinica && !dialogoAttivo ? `<div class="card tenue piccolo-t">Per chiedere foto, rispondere sotto le foto e disegnare va eseguito
+      <span class="codice">supabase/aggiornamento-6-dialogo.sql</span> su Supabase.</div>` : ""}
 
     <form class="card" id="f-foto">
       <h3 style="margin-bottom:.8rem">${tr("Aggiungi foto", "Add photos")}</h3>
@@ -1171,15 +1257,35 @@ async function paginaAnimale(id) {
       <div class="timeline">${foto.length ? foto.map((f, i) => `
         <article class="foto-card" data-i="${i}">
           <span class="spunta" aria-hidden="true">✓</span>
-          ${url[f.percorso] ? `<img src="${url[f.percorso]}" alt="${tr("Foto del", "Photo of")} ${fmtData(f.data_foto)}" loading="lazy">` : `<p class="vuoto">${tr("Immagine non disponibile", "Image not available")}</p>`}
+          ${url[f.percorso] ? `<div class="foto-img"><img class="foto-base" src="${url[f.percorso]}" alt="${tr("Foto del", "Photo of")} ${fmtData(f.data_foto)}" loading="lazy">
+            ${disegnoDi[f.id] && url[disegnoDi[f.id].percorso] ? `<img class="disegno" src="${url[disegnoDi[f.id].percorso]}" alt="" aria-hidden="true">` : ""}</div>`
+            : `<p class="vuoto">${tr("Immagine non disponibile", "Image not available")}</p>`}
           <div class="foto-corpo">
             <div class="foto-riga">
               <strong>${fmtData(f.data_foto)}</strong>
+              ${nuova(f) ? `<span class="badge nuova">Nuova</span>` : ""}
               <span class="giorno">${tr("Giorno", "Day")} ${giorniTra(primo, f.data_foto)}</span>
               <span class="badge ${f.autore_ruolo === "clinica" ? "clinica" : "proprietario"}">${f.autore_ruolo === "clinica" ? tr("Clinica", "Clinic") : tr("Proprietario", "Owner")}</span>
             </div>
             ${f.note ? `<p class="foto-note">${esc(f.note)}</p>` : ""}
-            ${mia(f) ? `<div class="azioni" style="margin-top:.7rem"><button class="btn piccolo pericolo" data-elimina="${i}">${tr("Elimina", "Delete")}</button></div>` : ""}
+            ${disegnoDi[f.id] ? `<p class="tenue piccolo-t" style="margin:.4rem 0 0">✏️ ${tr("Con disegno", "With drawing")}</p>` : ""}
+            ${commenti.filter((c) => c.foto_id === f.id).map((c) => `
+              <div class="commento">
+                <div class="commento-testa"><strong>🩺 ${clinica ? esc(nomeStaff(c.autore) || "Clinica") : tr("Risposta della clinica", "Reply from the clinic")}</strong>
+                  <span>${fmtData(c.creato_il.slice(0, 10))}</span>
+                  ${clinica ? `<button class="chiudi piccola" data-elimina-commento="${c.id}" aria-label="Elimina risposta">×</button>` : ""}</div>
+                <p>${esc(c.testo)}</p>
+              </div>`).join("")}
+            <div class="azioni" style="margin-top:.7rem">
+              ${clinica && dialogoAttivo ? `<button class="btn piccolo" data-rispondi="${i}">💬 Rispondi</button>` : ""}
+              ${puoDisegnare(f) && url[f.percorso] ? `<button class="btn piccolo" data-disegna="${i}">✏️ ${tr("Disegna", "Draw")}</button>` : ""}
+              ${mia(f) ? `<button class="btn piccolo pericolo" data-elimina="${i}">${tr("Elimina", "Delete")}</button>` : ""}
+            </div>
+            ${clinica && dialogoAttivo ? `<form class="form-risposta" data-form-risposta="${i}" hidden>
+              <textarea maxlength="1000" placeholder="Es. Va bene, continuate così. Oppure: passate in clinica domani." required></textarea>
+              <div class="d-azioni"><button type="button" class="btn piccolo" data-annulla-risposta="${i}">Annulla</button>
+                <button class="btn primario piccolo">Invia al proprietario</button></div>
+            </form>` : ""}
           </div>
         </article>`).join("")
       : `<div class="vuoto card">${tr("Nessuna foto ancora. Carica la prima qui sopra.", "No photos yet. Upload the first one above.")}</div>`}</div>
@@ -1195,6 +1301,80 @@ async function paginaAnimale(id) {
     if (error) { toast(error.message, true); return; }
     toast(sv.value ? "Veterinario assegnato" : "Nessun veterinario assegnato");
   };
+
+  // La clinica ha aperto la pagina: le foto nuove diventano "viste"
+  if (clinica && dialogoAttivo && foto.some((f) => "vista_il" in f && !f.vista_il)) {
+    sb.rpc("segna_viste", { animale: id }).then(() => {}, () => {});
+  }
+
+  const bvc = $("#b-vai-carica");
+  if (bvc) bvc.onclick = (e) => { e.preventDefault(); $("#f-foto").scrollIntoView({ behavior: "smooth" }); };
+
+  const bcf = $("#b-chiedi-foto");
+  if (bcf) bcf.onclick = async () => {
+    bcf.disabled = true;
+    const { error } = await sb.from("animali").update({ foto_richiesta_il: new Date().toISOString() }).eq("id", id);
+    if (error) { toast(error.message, true); bcf.disabled = false; return; }
+    const r = await sb.functions.invoke(FUNZIONE_NOTIFICHE, { body: { richiesta: id } }).catch(() => ({}));
+    toast(r?.data?.inviate > 0 ? "Richiesta inviata: il proprietario ha ricevuto la notifica"
+      : "Richiesta salvata: il proprietario la vedrà quando apre la galleria (non ha notifiche attive)");
+    paginaAnimale(id);
+  };
+  const bar = $("#b-annulla-richiesta");
+  if (bar) bar.onclick = async () => {
+    bar.disabled = true;
+    const { error } = await sb.from("animali").update({ foto_richiesta_il: null }).eq("id", id);
+    if (error) { toast(error.message, true); bar.disabled = false; return; }
+    toast("Richiesta annullata");
+    paginaAnimale(id);
+  };
+
+  const salvaControllo = async (data) => {
+    const { error } = await sb.from("animali").update({ prossimo_controllo: data || null }).eq("id", id);
+    if (error) { toast(error.message, true); return; }
+    toast(data ? `Prossimo controllo: ${fmtData(data)}` : "Data del controllo tolta");
+    paginaAnimale(id);
+  };
+  const ic = $("#i-controllo");
+  if (ic) ic.onchange = () => salvaControllo(ic.value);
+  const btc = $("#b-togli-controllo");
+  if (btc) btc.onclick = () => salvaControllo(null);
+
+  // Risposte della clinica sotto le foto
+  $$("[data-rispondi]").forEach((b) => (b.onclick = () => {
+    const form = $(`[data-form-risposta="${b.dataset.rispondi}"]`);
+    form.hidden = false;
+    $("textarea", form).focus();
+  }));
+  $$("[data-annulla-risposta]").forEach((b) => (b.onclick = () => {
+    $(`[data-form-risposta="${b.dataset.annullaRisposta}"]`).hidden = true;
+  }));
+  $$("[data-form-risposta]").forEach((form) => (form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = foto[+form.dataset.formRisposta];
+    const testo = $("textarea", form).value.trim();
+    if (!testo) return;
+    const btn = e.submitter; btn.disabled = true; btn.textContent = "Invio…";
+    const { data: c, error } = await sb.from("commenti").insert({ foto_id: f.id, testo }).select("id").single();
+    if (error) { toast(error.message, true); btn.disabled = false; btn.textContent = "Invia al proprietario"; return; }
+    const r = await sb.functions.invoke(FUNZIONE_NOTIFICHE, { body: { commento: c.id } }).catch(() => ({}));
+    toast(r?.data?.inviate > 0 ? "Risposta inviata al proprietario"
+      : "Risposta salvata: il proprietario la vedrà quando apre la galleria");
+    paginaAnimale(id);
+  }));
+  $$("[data-elimina-commento]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Eliminare questa risposta? Il proprietario non la vedrà più.")) return;
+    const { error } = await sb.from("commenti").delete().eq("id", b.dataset.eliminaCommento);
+    if (error) { toast(error.message, true); return; }
+    toast("Risposta eliminata");
+    paginaAnimale(id);
+  }));
+
+  $$("[data-disegna]").forEach((b) => (b.onclick = () => {
+    const f = foto[+b.dataset.disegna];
+    const d = disegnoDi[f.id];
+    editorDisegno(f, url[f.percorso], d, d && url[d.percorso], () => paginaAnimale(id));
+  }));
 
   // scelta foto: fotocamera o galleria
   const fotoScelte = collegaSelettore("g");
@@ -1242,7 +1422,7 @@ async function paginaAnimale(id) {
     b.disabled = true;
     const { error } = await sb.from("foto").delete().eq("id", f.id);
     if (error) { toast(error.message, true); b.disabled = false; return; }
-    await sb.storage.from(BUCKET).remove([f.percorso]);
+    await sb.storage.from(BUCKET).remove([f.percorso, ...(disegnoDi[f.id] ? [disegnoDi[f.id].percorso] : [])]);
     toast(tr("Foto eliminata", "Photo deleted"));
     paginaAnimale(id);
   }));
@@ -1266,16 +1446,29 @@ async function paginaAnimale(id) {
     bc.classList.add("attivo"); bc.textContent = tr("Annulla confronto", "Cancel compare");
   };
 
-  $$(".foto-card img", galleria).forEach((img) => (img.onclick = () => {
-    const card = img.closest(".foto-card");
+  $$(".foto-card .foto-img", galleria).forEach((box) => (box.onclick = () => {
+    const card = box.closest(".foto-card");
     const i = +card.dataset.i;
     const f = foto[i];
     if (!confronto) {
-      apriDialog(`
+      const dis = disegnoDi[f.id] && url[disegnoDi[f.id].percorso];
+      const d = apriDialog(`
         <div class="d-testa"><h3>${fmtData(f.data_foto)} · ${tr("giorno", "day")} ${giorniTra(primo, f.data_foto)}</h3>
           <button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
-        <div class="zoom"><img src="${img.src}" alt=""></div>
-        ${f.note ? `<p class="foto-note">${esc(f.note)}</p>` : ""}`, true);
+        <div class="zoom"><div class="zoom-box"><img src="${url[f.percorso]}" alt="">
+          ${dis ? `<img class="disegno" id="z-disegno" src="${dis}" alt="">` : ""}</div></div>
+        ${f.note ? `<p class="foto-note">${esc(f.note)}</p>` : ""}
+        ${dis || puoDisegnare(f) ? `<div class="d-azioni">
+          ${dis ? `<button class="btn piccolo" id="z-mostra">${tr("Nascondi disegno", "Hide drawing")}</button>` : ""}
+          ${puoDisegnare(f) ? `<button class="btn piccolo" id="z-disegna">✏️ ${tr("Disegna", "Draw")}</button>` : ""}</div>` : ""}`, true);
+      const zm = $("#z-mostra", d);
+      if (zm) zm.onclick = () => {
+        const z = $("#z-disegno", d);
+        z.hidden = !z.hidden;
+        zm.textContent = z.hidden ? tr("Mostra disegno", "Show drawing") : tr("Nascondi disegno", "Hide drawing");
+      };
+      const zd = $("#z-disegna", d);
+      if (zd) zd.onclick = () => { d.close(); editorDisegno(f, url[f.percorso], disegnoDi[f.id], dis, () => paginaAnimale(id)); };
       return;
     }
     if (scelte.includes(i)) { scelte = scelte.filter((x) => x !== i); card.classList.remove("selez"); return; }
@@ -1287,7 +1480,8 @@ async function paginaAnimale(id) {
         <div class="d-testa"><h3>${tr("Confronto", "Comparison")} · ${diff === 0 ? tr("stesso giorno", "same day") : tr(`${diff} ${diff === 1 ? "giorno" : "giorni"} di distanza`, `${diff} ${diff === 1 ? "day" : "days"} apart`)}</h3>
           <button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
         <div class="confronto">
-          ${[a, b].map((f) => `<figure><img src="${url[f.percorso]}" alt="">
+          ${[a, b].map((f) => `<figure><div class="zoom-box"><img src="${url[f.percorso]}" alt="">
+            ${disegnoDi[f.id] && url[disegnoDi[f.id].percorso] ? `<img class="disegno" src="${url[disegnoDi[f.id].percorso]}" alt="">` : ""}</div>
             <figcaption><strong>${fmtData(f.data_foto)}</strong> · ${tr("giorno", "day")} ${giorniTra(primo, f.data_foto)}
             ${f.note ? `<br><span class="tenue">${esc(f.note)}</span>` : ""}</figcaption></figure>`).join("")}
         </div>`, true);
@@ -1300,7 +1494,7 @@ async function paginaAnimale(id) {
   if (ba) ba.onclick = async () => {
     if (!confirm(`Eliminare ${an.nome} e tutte le sue ${foto.length} foto?\n\nNon si può annullare.`)) return;
     ba.disabled = true;
-    const percorsi = foto.map((f) => f.percorso);
+    const percorsi = [...foto.map((f) => f.percorso), ...disegni.map((x) => x.percorso)];
     for (let i = 0; i < percorsi.length; i += 100) await sb.storage.from(BUCKET).remove(percorsi.slice(i, i + 100));
     // anche i file della cartella chirurgica
     const { data: voci } = await sb.from("cartella_privata").select("percorsi").eq("animale_id", id);
@@ -1310,6 +1504,119 @@ async function paginaAnimale(id) {
     if (error) { toast(error.message, true); ba.disabled = false; return; }
     toast(`${an.nome} eliminato`);
     location.hash = `#/cliente/${an.cliente_id}`;
+  };
+}
+
+// ---------------------------------------------------------------- disegno sulle foto
+// Il disegno è un'immagine trasparente grande come la foto, salvata accanto e mostrata sopra.
+async function editorDisegno(f, urlFoto, disegno, urlDisegno, fatto) {
+  const COLORI = [["#e11d48", tr("Rosso", "Red")], ["#facc15", tr("Giallo", "Yellow")], ["#2563eb", tr("Blu", "Blue")], ["#ffffff", tr("Bianco", "White")]];
+  const d = apriDialog(`
+    <div class="d-testa"><h3>✏️ ${tr("Disegna sulla foto", "Draw on the photo")}</h3>
+      <button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
+    <p class="tenue piccolo-t" style="margin:-.4rem 0 .8rem">${tr("Usa il dito per cerchiare o indicare una zona.", "Use your finger to circle or point at an area.")}</p>
+    <div class="editor-cornice"><div class="editor-box"><img id="e-foto" src="${urlFoto}" alt=""><canvas id="e-tela"></canvas></div></div>
+    <div class="editor-strumenti">
+      ${COLORI.map(([c, n], k) => `<button type="button" class="colore${k === 0 ? " attivo" : ""}" data-colore="${c}" style="background:${c}" aria-label="${n}"></button>`).join("")}
+      <span class="spazio"></span>
+      <button type="button" class="btn piccolo" id="e-annulla">↶ ${tr("Annulla", "Undo")}</button>
+      <button type="button" class="btn piccolo" id="e-pulisci">${tr("Cancella tutto", "Clear")}</button>
+    </div>
+    <p class="msg" id="e-msg"></p>
+    <div class="d-azioni">
+      ${disegno ? `<button type="button" class="btn pericolo" id="e-elimina">${tr("Togli il disegno", "Remove drawing")}</button>` : ""}
+      <button type="button" class="btn" data-chiudi>${tr("Chiudi", "Close")}</button>
+      <button type="button" class="btn primario" id="e-salva">${tr("Salva", "Save")}</button>
+    </div>`, true);
+
+  const img = $("#e-foto", d);
+  const tela = $("#e-tela", d);
+  const ctx = tela.getContext("2d");
+  await new Promise((ok) => (img.complete && img.naturalWidth ? ok() : (img.onload = ok, img.onerror = ok)));
+  tela.width = img.naturalWidth || 1200;
+  tela.height = img.naturalHeight || 900;
+
+  // Il disegno già fatto si carica come base (scaricato a parte, così si può salvare di nuovo)
+  let base = null;
+  if (urlDisegno) {
+    try { base = await createImageBitmap(await (await fetch(urlDisegno)).blob()); }
+    catch { $("#e-msg", d).textContent = tr("Il nuovo disegno sostituirà quello vecchio.", "The new drawing will replace the old one."); }
+  }
+  let base_tolta = false;
+  const tratti = [];
+  let colore = COLORI[0][0];
+  const spessore = Math.max(4, Math.round(Math.max(tela.width, tela.height) / 160));
+
+  const ridisegna = () => {
+    ctx.clearRect(0, 0, tela.width, tela.height);
+    if (base && !base_tolta) ctx.drawImage(base, 0, 0, tela.width, tela.height);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    for (const t of tratti) {
+      ctx.strokeStyle = t.colore; ctx.lineWidth = spessore;
+      ctx.beginPath();
+      t.punti.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      if (t.punti.length === 1) ctx.lineTo(t.punti[0][0] + 0.1, t.punti[0][1]);
+      ctx.stroke();
+    }
+  };
+  ridisegna();
+
+  const punto = (e) => {
+    const r = tela.getBoundingClientRect();
+    return [(e.clientX - r.left) * (tela.width / r.width), (e.clientY - r.top) * (tela.height / r.height)];
+  };
+  let attuale = null;
+  tela.onpointerdown = (e) => {
+    tela.setPointerCapture(e.pointerId);
+    attuale = { colore, punti: [punto(e)] };
+    tratti.push(attuale);
+    ridisegna();
+  };
+  tela.onpointermove = (e) => { if (attuale) { attuale.punti.push(punto(e)); ridisegna(); } };
+  tela.onpointerup = tela.onpointercancel = () => { attuale = null; };
+
+  $$("[data-colore]", d).forEach((b) => (b.onclick = () => {
+    colore = b.dataset.colore;
+    $$("[data-colore]", d).forEach((x) => x.classList.toggle("attivo", x === b));
+  }));
+  $("#e-annulla", d).onclick = () => { if (tratti.length) tratti.pop(); else if (base) base_tolta = !base_tolta; ridisegna(); };
+  $("#e-pulisci", d).onclick = () => { tratti.length = 0; base_tolta = true; ridisegna(); };
+
+  const togli = async () => {
+    const { error } = await sb.from("disegni").delete().eq("foto_id", f.id);
+    if (error) throw error;
+    await sb.storage.from(BUCKET).remove([disegno.percorso]).catch(() => {});
+  };
+  const be = $("#e-elimina", d);
+  if (be) be.onclick = async () => {
+    if (!confirm(tr("Togliere il disegno da questa foto?", "Remove the drawing from this photo?"))) return;
+    try { await togli(); d.close(); toast(tr("Disegno tolto", "Drawing removed")); fatto(); }
+    catch (err) { $("#e-msg", d).textContent = err.message; }
+  };
+
+  $("#e-salva", d).onclick = async (e) => {
+    const btn = e.currentTarget;
+    const vuoto = !tratti.length && (!base || base_tolta);
+    btn.disabled = true; btn.textContent = tr("Salvataggio…", "Saving…");
+    try {
+      if (vuoto) {
+        if (disegno) await togli();
+      } else {
+        const blob = await new Promise((ok, ko) => tela.toBlob((b) => (b ? ok(b) : ko(new Error("PNG"))), "image/png"));
+        const percorso = `${f.animale_id}/${crypto.randomUUID()}-disegno.png`;
+        const { error: eu } = await sb.storage.from(BUCKET).upload(percorso, blob, { contentType: "image/png" });
+        if (eu) throw eu;
+        const { error: ed } = await sb.from("disegni").upsert({ foto_id: f.id, percorso }, { onConflict: "foto_id" });
+        if (ed) { await sb.storage.from(BUCKET).remove([percorso]); throw ed; }
+        if (disegno) await sb.storage.from(BUCKET).remove([disegno.percorso]).catch(() => {});
+      }
+      d.close();
+      toast(vuoto ? tr("Disegno tolto", "Drawing removed") : tr("Disegno salvato", "Drawing saved"));
+      fatto();
+    } catch (err) {
+      $("#e-msg", d).textContent = tr("Non riuscito: ", "Failed: ") + err.message;
+      btn.disabled = false; btn.textContent = tr("Salva", "Save");
+    }
   };
 }
 
