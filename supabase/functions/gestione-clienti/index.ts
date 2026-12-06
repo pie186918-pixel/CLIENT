@@ -114,11 +114,39 @@ Deno.serve(async (req) => {
     const { data: ud, error: ue } = await admin.auth.getUser(token);
     if (ue || !ud?.user) return json({ errore: "Accesso scaduto, rientra" }, 401);
 
+    const body = await req.json().catch(() => ({}));
+
+    // ---------- Il cliente cambia il proprio nome utente (codice) ----------
+    // Esempio: FIDO-354 -> MARIO-R. La password non cambia.
+    if (body.azione === "mio_codice") {
+      const { data: io } = await admin
+        .from("clienti").select("id, codice").eq("user_id", ud.user.id).maybeSingle();
+      if (!io) return json({ errore: "Account cliente non trovato" }, 404);
+      const nuovo = String(body.codice ?? "").trim().toUpperCase().replace(/[\s-]+/g, "-");
+      if (!/^[A-Z0-9]+(-[A-Z0-9]+)*$/.test(nuovo) || nuovo.length < 4 || nuovo.length > 30) {
+        return json({ errore: "Nome utente non valido: da 4 a 30 tra lettere, numeri e trattini (es. MARIO-R)" }, 400);
+      }
+      if (nuovo === io.codice) return json({ ok: true, codice: nuovo });
+      const { data: preso } = await admin.from("clienti").select("id").eq("codice", nuovo).maybeSingle();
+      if (preso) return json({ errore: "Questo nome utente è già usato, scegline un altro" }, 409);
+      const { error: ea } = await admin.auth.admin.updateUserById(ud.user.id, { email: emailDa(nuovo), email_confirm: true });
+      if (ea) {
+        if (/already|exists|registered/i.test(ea.message)) {
+          return json({ errore: "Questo nome utente è già usato, scegline un altro" }, 409);
+        }
+        throw ea;
+      }
+      const { error: ec } = await admin.from("clienti").update({ codice: nuovo }).eq("id", io.id);
+      if (ec) {
+        await admin.auth.admin.updateUserById(ud.user.id, { email: emailDa(io.codice), email_confirm: true });
+        throw ec;
+      }
+      return json({ ok: true, codice: nuovo });
+    }
+
     const { data: staff } = await admin
       .from("staff").select("user_id, ruolo").eq("user_id", ud.user.id).maybeSingle();
     if (!staff) return json({ errore: "Solo la clinica può farlo" }, 403);
-
-    const body = await req.json().catch(() => ({}));
 
     // ---------- Gestione personale (solo responsabile) ----------
     if (String(body.azione ?? "").endsWith("_staff")) {

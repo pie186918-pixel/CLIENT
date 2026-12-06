@@ -235,6 +235,9 @@ textarea { min-height: 80px; resize: vertical; }
 .piede { text-align: center; margin: 2rem 0 0; }
 .testo-privacy { max-height: 55vh; overflow-y: auto; padding-right: .3rem; }
 .testo-privacy:focus { outline: none; }
+.blocco-account { border-bottom: 1px solid var(--bordo); padding-bottom: .8rem; }
+.blocco-account h4 { margin: 0 0 .6rem; }
+.campo-codice { text-transform: uppercase; letter-spacing: .05em; }
 .testo-privacy h4 { margin: 1rem 0 .2rem; font-size: 1.02rem; }
 .testo-privacy h4:first-child { margin-top: 0; }
 .testo-privacy p { margin: 0 0 .4rem; }

@@ -91,7 +91,10 @@ function codiciPossibili(s) {
   const m = c.match(/^([A-Z]+)(\d{3})$/);
   if (m) out.push(`${m[1]}-${m[2]}`);
   if (c.length === 8) out.push(`${c.slice(0, 4)}-${c.slice(4)}`);
-  if (!out.length) out.push(c);
+  out.push(c); // nome utente scelto dal cliente, scritto senza trattini
+  // "mario r" -> MARIO-R (spazio al posto del trattino)
+  const conSpazi = String(s).trim().toUpperCase().replace(/[^A-Z0-9\s-]/g, "").replace(/[\s-]+/g, "-");
+  if (/^[A-Z0-9]+(-[A-Z0-9]+)+$/.test(conSpazi)) out.unshift(conSpazi);
   return [...new Set(out)];
 }
 
@@ -455,9 +458,20 @@ function dialogPassword() {
   const chi = stato.ruolo === "clinica"
     ? esc(nomeUtente(stato.utente.email))
     : `${tr("codice", "code")} <span class="codice">${esc(stato.cliente?.codice || "")}</span>`;
+  const cliente = stato.ruolo === "cliente";
   const d = apriDialog(`
-    <div class="d-testa"><h3>🔑 ${tr("Cambia password", "Change password")}</h3><button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
+    <div class="d-testa"><h3>🔑 ${cliente ? tr("Il mio account", "My account") : tr("Cambia password", "Change password")}</h3><button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
     <p class="tenue piccolo-t" style="margin:-.4rem 0 1rem">Account: ${chi}</p>
+    ${cliente ? `<form id="f-codice" class="blocco-account">
+      <h4>${tr("Nome utente", "Username")}</h4>
+      <label>${tr("Nuovo nome utente", "New username")}<input id="c-nuovo" class="campo-codice" value="${esc(stato.cliente?.codice || "")}"
+        autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="30" required></label>
+      <p class="tenue piccolo-t" style="margin:-.5rem 0 .6rem">${tr("Da 4 a 30 tra lettere, numeri e trattini, per esempio MARIO-R. La password non cambia.",
+        "4 to 30 letters, numbers and dashes, for example MARIO-R. Your password stays the same.")}</p>
+      <p class="msg" id="msg-codice"></p>
+      <div class="d-azioni"><button class="btn primario">${tr("Salva nome utente", "Save username")}</button></div>
+    </form>
+    <h4 style="margin:1.2rem 0 .6rem">Password</h4>` : ""}
     <form id="f-password">
       <input type="text" autocomplete="username" value="${esc(stato.utente.email)}" style="display:none">
       <label>${tr("Password attuale", "Current password")}<input id="p-attuale" type="password" autocomplete="current-password" required></label>
@@ -471,6 +485,30 @@ function dialogPassword() {
         <button class="btn primario">${tr("Salva", "Save")}</button></div>
     </form>`);
   $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
+  const fc = $("#f-codice", d);
+  if (fc) fc.onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = $("#msg-codice", d);
+    const nuovo = $("#c-nuovo", d).value.trim().toUpperCase().replace(/[\s-]+/g, "-");
+    if (!/^[A-Z0-9]+(-[A-Z0-9]+)*$/.test(nuovo) || nuovo.length < 4) {
+      msg.textContent = tr("Usa da 4 a 30 tra lettere, numeri e trattini (es. MARIO-R).", "Use 4 to 30 letters, numbers and dashes (e.g. MARIO-R).");
+      return;
+    }
+    if (nuovo === stato.cliente.codice) { msg.textContent = tr("È già il tuo nome utente.", "That's already your username."); return; }
+    const btn = e.submitter; btn.disabled = true; msg.textContent = "";
+    try {
+      await chiamaFunzione({ azione: "mio_codice", codice: nuovo });
+      stato.cliente.codice = nuovo;
+      d.close();
+      toast(tr(`D'ora in poi entri con ${nuovo}`, `From now on you log in with ${nuovo}`));
+      router();
+    } catch (err) {
+      msg.textContent = /sconosciuta|Solo la clinica/i.test(err.message)
+        ? tr("Per ora non si può: chiedi ai veterinari.", "Not available yet: please ask the vets.")
+        : err.message;
+      btn.disabled = false;
+    }
+  };
   $("#p-mostra", d).onchange = (e) =>
     $$("#p-attuale, #p-nuova, #p-ripeti", d).forEach((i) => (i.type = e.target.checked ? "text" : "password"));
 
