@@ -596,9 +596,11 @@ function mostraPrivacy(obbligatoria = false) {
     d.addEventListener("click", (e) => { if (e.target === d) e.stopImmediatePropagation(); }, true); // lo sfondo non chiude
     $("#b-ho-letto", d).addEventListener("click", async () => {
       try { localStorage.setItem(`privacy-${stato.utente.id}`, "1"); } catch { /* niente */ }
-      const { error } = await sb.rpc("accetta_privacy").catch((err) => ({ error: err }));
-      if (!error && stato.cliente) stato.cliente.privacy_il = new Date().toISOString();
-      d.close();
+      d.close(); // si chiude subito; il salvataggio nel database avviene dopo
+      try {
+        const { error } = await sb.rpc("accetta_privacy");
+        if (!error && stato.cliente) stato.cliente.privacy_il = new Date().toISOString();
+      } catch { /* resta salvato su questo telefono */ }
     });
   }
   $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
