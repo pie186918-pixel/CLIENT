@@ -1,4 +1,7 @@
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+// Versione fissa della libreria: un aggiornamento esterno non può rompere il sito da solo.
+// Per aggiornarla, cambiare il numero e provare tutto prima di pubblicare.
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
+import { testoPrivacy } from "./privacy.js";
 import {
   SUPABASE_URL, SUPABASE_ANON_KEY, NOME_CLINICA, EMAIL_DOMINIO,
   FUNZIONE_GESTIONE, FUNZIONE_NOTIFICHE, VAPID_PUBLIC_KEY,
@@ -110,6 +113,8 @@ function mostra(html) {
     location.hash = "";
   };
   collegaInstalla();
+  const bpr = $("#b-privacy");
+  if (bpr) bpr.onclick = () => mostraPrivacy(false);
   const ba = $("#b-account");
   if (ba) ba.onclick = dialogPassword;
   const bn = $("#b-notifiche");
@@ -375,7 +380,9 @@ function layout(contenuto, indietro) {
       <a href="#/gestione" class="${location.hash.startsWith("#/gestione") ? "attiva" : ""}">Gestione</a>
     </div></nav>` : ""}
     </header>
-    <main class="contenuto">${contenuto}</main>`;
+    <main class="contenuto">${contenuto}
+      ${stato.ruolo === "cliente" ? `<p class="piede"><button type="button" class="link" id="b-privacy">${tr("Informativa sulla privacy", "Privacy notice")}</button></p>` : ""}
+    </main>`;
 }
 
 function apriDialog(html, largo = false) {
@@ -547,8 +554,7 @@ async function caricaRuolo(user) {
     return true;
   }
   // La colonna "lingua" esiste solo dopo l'aggiornamento 4: se manca si legge senza
-  let { data: cl, error: ec } = await sb.from("clienti").select("id, nome, codice, lingua").eq("user_id", user.id).maybeSingle();
-  if (ec) ({ data: cl } = await sb.from("clienti").select("id, nome, codice").eq("user_id", user.id).maybeSingle());
+  const { data: cl } = await sb.from("clienti").select("*").eq("user_id", user.id).maybeSingle();
   if (cl) {
     Object.assign(stato, { utente: user, ruolo: "cliente", cliente: cl });
     sincronizzaIscrizione();
@@ -559,8 +565,41 @@ async function caricaRuolo(user) {
   return false;
 }
 
+// ---------------------------------------------------------------- informativa privacy
+function privacyLetta() {
+  if (stato.cliente?.privacy_il) return true;
+  try { return localStorage.getItem(`privacy-${stato.utente?.id}`) === "1"; } catch { return false; }
+}
+
+// obbligatoria = al primo accesso del cliente: si chiude solo con "Ho letto"
+function mostraPrivacy(obbligatoria = false) {
+  const lingua = L();
+  const d = apriDialog(`
+    <div class="d-testa"><h3>${tr("Informativa sulla privacy", "Privacy notice")}</h3>
+      ${obbligatoria ? "" : `<button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button>`}</div>
+    ${obbligatoria ? `<p class="avviso">${tr("Prima di iniziare, leggi come la clinica usa i tuoi dati e le foto.",
+      "Before you start, please read how the clinic uses your data and photos.")}</p>` : ""}
+    <div class="testo-privacy">${testoPrivacy(lingua, esc(NOME_CLINICA))}</div>
+    <div class="d-azioni">${obbligatoria
+      ? `<button class="btn primario grande pieno" id="b-ho-letto">${tr("Ho letto", "I have read it")}</button>`
+      : `<button class="btn" data-chiudi>${tr("Chiudi", "Close")}</button>`}</div>`, true);
+  if (obbligatoria) {
+    d.addEventListener("cancel", (e) => e.preventDefault()); // niente Esc
+    d.onclick = null;
+    d.addEventListener("click", (e) => { if (e.target === d) e.stopImmediatePropagation(); }, true); // lo sfondo non chiude
+    $("#b-ho-letto", d).addEventListener("click", async () => {
+      try { localStorage.setItem(`privacy-${stato.utente.id}`, "1"); } catch { /* niente */ }
+      const { error } = await sb.rpc("accetta_privacy").catch((err) => ({ error: err }));
+      if (!error && stato.cliente) stato.cliente.privacy_il = new Date().toISOString();
+      d.close();
+    });
+  }
+  $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
+}
+
 async function router() {
   if (!stato.utente) return paginaLogin();
+  if (stato.ruolo === "cliente" && !privacyLetta() && !$("dialog.dialog")) setTimeout(() => mostraPrivacy(true), 300);
   const [, sezione, id] = (location.hash.slice(1) || "/").split("/");
   try {
     if (sezione === "animale" && id) return await paginaAnimale(id);
@@ -618,6 +657,7 @@ function paginaLogin() {
         "Codice e password sono nel messaggio che ti ha mandato la clinica. Se non li trovi, chiedi alla clinica una nuova password.",
         "Your code and password are in the message the clinic sent you. If you can't find them, ask the clinic for a new password.")}</p>`}
       ${clinica ? "" : cardInstalla()}
+      ${clinica ? "" : `<p class="piede" style="margin-top:1rem"><button type="button" class="link" id="b-privacy">${t("Informativa sulla privacy", "Privacy notice")}</button></p>`}
       <p class="cambia-accesso"><button type="button" class="link" id="b-cambia">${clinica
         ? `← ${t("Sono un cliente", "I'm a client")}`
         : t("Accesso personale clinica", "Clinic staff login")}</button></p>
@@ -625,6 +665,8 @@ function paginaLogin() {
     collegaInstalla();
     collegaLingua();
     $("#i-user").value = valoreUser;
+    const bpr = $("#b-privacy");
+    if (bpr) bpr.onclick = () => mostraPrivacy(false);
 
     $("#b-occhio").onclick = () => {
       const p = $("#i-pass");
@@ -1303,7 +1345,8 @@ async function paginaAnimale(id) {
   };
 
   // La clinica ha aperto la pagina: le foto nuove diventano "viste"
-  if (clinica && dialogoAttivo && foto.some((f) => "vista_il" in f && !f.vista_il)) {
+  const sonoIlVet = !an.veterinario_id || an.veterinario_id === stato.utente.id;
+  if (clinica && dialogoAttivo && sonoIlVet && foto.some((f) => "vista_il" in f && !f.vista_il)) {
     sb.rpc("segna_viste", { animale: id }).then(() => {}, () => {});
   }
 

@@ -35,10 +35,14 @@ drop trigger if exists foto_vista on public.foto;
 create trigger foto_vista before insert or update on public.foto
   for each row execute function public.proteggi_vista_foto();
 
+-- Segna viste le foto solo se le apre il veterinario di riferimento (o chiunque, se non c'è)
 create or replace function public.segna_viste(animale uuid)
 returns void language plpgsql security definer set search_path = public as $$
+declare vet uuid;
 begin
   if not public.is_staff() then return; end if;
+  select veterinario_id into vet from public.animali where id = animale;
+  if vet is not null and vet <> auth.uid() then return; end if;
   update public.foto set vista_il = now(), vista_da = auth.uid()
    where animale_id = animale and vista_il is null;
 end;

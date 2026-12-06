@@ -2,8 +2,7 @@
 // VetGallery — Edge Function "gestione-clienti"
 // Crea i clienti con codice e password, rigenera la password, elimina.
 // Solo gli account della clinica (tabella staff) possono usarla.
-// Supabase > Edge Functions > Deploy a new function > Via Editor,
-// nome: gestione-clienti, incolla questo file e premi Deploy.
+// Su Supabase la funzione si chiama "gestione-clienti-" (con il trattino finale).
 // =====================================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -24,9 +23,6 @@ async function utenteLibero(admin: any, base: string): Promise<string> {
   return `${base}${Date.now() % 1000}`;
 }
 
-// Niente caratteri che si confondono (0/O, 1/I/L)
-const ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -38,17 +34,6 @@ function json(dati: unknown, status = 200) {
     status,
     headers: { ...cors, "Content-Type": "application/json" },
   });
-}
-
-function casuale(n: number): string {
-  const limite = 256 - (256 % ALFABETO.length);
-  let out = "";
-  while (out.length < n) {
-    for (const b of crypto.getRandomValues(new Uint8Array(n * 2))) {
-      if (b < limite && out.length < n) out += ALFABETO[b % ALFABETO.length];
-    }
-  }
-  return out;
 }
 
 // Codice facile da ricordare: nome dell'animale + 3 cifre (es. FIDO-482).

@@ -65,3 +65,6 @@ e conviene tenere il progetto Supabase in una regione europea.
   Nella cartella chirurgica si caricano al massimo 10 foto per voce.
 - `supabase/aggiornamento-6-dialogo.sql`: foto **Da vedere** per la clinica, **Chiedi una foto**, risposte della clinica sotto le foto,
   **prossimo controllo** e **disegni** sulle foto. Vanno ridistribuite le funzioni `notifiche` e `gestione-clienti`.
+- `supabase/aggiornamento-7-privacy.sql`: informativa privacy letta dal cliente e "Da vedere" segnato solo dal veterinario di riferimento.
+- `privacy.js`: testo dell'informativa (BOZZA: la clinica completa le parti tra [parentesi quadre]).
+- La libreria Supabase è fissata alla versione 2.120.0 in `app.js`.
