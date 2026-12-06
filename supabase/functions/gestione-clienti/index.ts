@@ -56,8 +56,6 @@ function treCifre(): string {
 }
 const nuovoCodice = (animale: string, cliente: string) => `${prefisso(animale, cliente)}-${treCifre()}`;
 
-// Password del personale: casuale e lunga (vede tutti i pazienti)
-const nuovaPassword = () => casuale(10);
 
 // Password iniziale dei clienti: una parola facile + 4 cifre (es. mela4721).
 // Il cliente può cambiarla dal pulsante 🔑 del sito.
@@ -91,6 +89,14 @@ function unaParola(): string {
   }
 }
 const passwordCliente = () => `${unaParola()}${quattroCifre()}`;
+// Password iniziale del personale: due parole + 4 cifre (es. melasole4721).
+// Un po' più lunga di quella dei clienti perché il personale vede tutti i pazienti.
+function nuovaPassword(): string {
+  const a = unaParola();
+  let b = unaParola();
+  while (b === a) b = unaParola();
+  return `${a}${b}${quattroCifre()}`;
+}
 const emailDa = (codice: string) => `${codice.toLowerCase()}@${EMAIL_DOMINIO}`;
 
 Deno.serve(async (req) => {
