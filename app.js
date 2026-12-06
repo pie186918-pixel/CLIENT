@@ -653,10 +653,10 @@ function paginaLogin() {
         ${clinica
           ? `<label>Nome utente<input id="i-user" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="nome.cognome" required></label>`
           : `<label>${t("Codice cliente", "Client code")}
-              <input id="i-user" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="${t("Es. FIDO-482", "E.g. FIDO-482")}" required>
+              <input id="i-user" class="campo-codice" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="${t("Es. FIDO-482", "E.g. FIDO-482")}" required>
             </label>`}
         <label>Password
-          <span class="campo-pass"><input id="i-pass" type="password" autocomplete="current-password" required>
+          <span class="campo-pass"><input id="i-pass" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required>
           <button type="button" class="mostra-pass" id="b-occhio" aria-label="${t("Mostra la password", "Show password")}">👁</button></span>
         </label>
         <button class="btn primario pieno grande" type="submit">${t("Entra", "Log in")}</button>
@@ -691,7 +691,8 @@ function paginaLogin() {
     $("#f-login").onsubmit = async (e) => {
       e.preventDefault();
       const msg = $("#msg");
-      const valore = $("#i-user").value.trim();
+      // Il nome utente del personale si scrive minuscolo e senza spazi (es. mario.rossi)
+      const valore = clinica ? $("#i-user").value.trim().replace(/\s+/g, "").toLowerCase() : $("#i-user").value.trim();
       const password = $("#i-pass").value;
       if (!valore || !password) { msg.textContent = t("Scrivi codice e password.", "Please enter your code and password."); return; }
       if (!clinica && (valore.includes("@") || /^[a-z]+\.[a-z]/i.test(valore))) {
@@ -713,7 +714,7 @@ function paginaLogin() {
         btn.disabled = false; btn.textContent = t("Entra", "Log in");
         msg.textContent = error.status === 429
           ? t("Troppi tentativi. Aspetta qualche minuto e riprova.", "Too many attempts. Wait a few minutes and try again.")
-          : clinica ? "Nome utente o password non corretti."
+          : clinica ? "Nome utente o password non corretti. Il nome utente è quello che compare in Gestione (es. mario.rossi); se lì vedi ancora un'email, entra con l'email."
           : t("Codice o password non corretti. Controlla di averli scritti come nel messaggio dei veterinari.",
             "Wrong code or password. Check that you typed them exactly as in the vets' message.");
         return;

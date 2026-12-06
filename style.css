@@ -114,9 +114,8 @@ textarea { min-height: 80px; resize: vertical; }
 .login { position: relative; }
 .lingua-login { position: absolute; top: 14px; right: 16px; }
 .form-login input { font-size: 1.15rem; padding: .8rem .9rem; }
-.form-login #i-user { text-transform: uppercase; letter-spacing: .05em; }
-.form-login #i-user[type="email"] { text-transform: none; letter-spacing: 0; }
-.form-login #i-user::placeholder { text-transform: none; letter-spacing: 0; }
+.form-login .campo-codice { text-transform: uppercase; letter-spacing: .05em; }
+.form-login .campo-codice::placeholder { text-transform: none; letter-spacing: 0; }
 .campo-pass { position: relative; display: block; }
 .campo-pass input { padding-right: 3.2rem; }
 .mostra-pass { position: absolute; right: 4px; top: calc(50% + .15rem); transform: translateY(-50%); width: 44px; height: 44px; border: 0; background: none; font-size: 1.2rem; cursor: pointer; border-radius: 8px; }
