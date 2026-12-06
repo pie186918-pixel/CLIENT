@@ -24,6 +24,17 @@ function json(dati: unknown, status = 200) {
   });
 }
 
+// Lingua del cliente ("it" o "en"). Se la colonna non esiste ancora, italiano.
+// deno-lint-ignore no-explicit-any
+async function linguaDi(admin: any, userId: string): Promise<string> {
+  try {
+    const { data, error } = await admin.from("clienti").select("lingua").eq("user_id", userId).maybeSingle();
+    return !error && data?.lingua === "en" ? "en" : "it";
+  } catch {
+    return "it";
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ errore: "Metodo non consentito" }, 405);
@@ -56,8 +67,13 @@ Deno.serve(async (req) => {
     if (body.prova) {
       // Notifica di prova: solo ai dispositivi di chi la chiede
       destinatari = [ud.user.id];
-      titolo = "Prova notifiche";
-      testo = "Se vedi questo messaggio, le notifiche funzionano.";
+      if ((await linguaDi(admin, ud.user.id)) === "en") {
+        titolo = "Notification test";
+        testo = "If you can see this message, notifications are working.";
+      } else {
+        titolo = "Prova notifiche";
+        testo = "Se vedi questo messaggio, le notifiche funzionano.";
+      }
     } else {
       const { data: foto } = await admin
         .from("foto")
@@ -86,6 +102,11 @@ Deno.serve(async (req) => {
       } else {
         if (animale?.clienti?.user_id) destinatari = [animale.clienti.user_id];
         testo = `La clinica ha aggiunto ${parola}.`;
+        // Al cliente nella sua lingua (se ha scelto l'inglese)
+        if (animale?.clienti?.user_id && (await linguaDi(admin, animale.clienti.user_id)) === "en") {
+          titolo = `New photo of ${animale?.nome ?? "your pet"}`;
+          testo = `The clinic added ${quante === 1 ? "a photo" : `${quante} photos`}.`;
+        }
       }
       destinatari = destinatari.filter((id) => id && id !== ud.user.id);
     }

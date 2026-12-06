@@ -23,8 +23,46 @@ function oggi() {
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
   return d.toISOString().slice(0, 10);
 }
+// ---------------------------------------------------------------- lingua
+// La parte dei clienti è in italiano o inglese; l'area clinica resta sempre in italiano.
+// Ordine di scelta: pulsante IT/EN sul telefono > lingua impostata dalla clinica > lingua del telefono.
+function linguaSalvata() {
+  try { const l = localStorage.getItem("lingua"); if (l === "it" || l === "en") return l; } catch { /* niente */ }
+  return null;
+}
+function linguaUtente() {
+  return linguaSalvata()
+    || (stato.cliente?.lingua === "en" || stato.cliente?.lingua === "it" ? stato.cliente.lingua : null)
+    || (/^it\b/i.test(navigator.language || "it") ? "it" : "en");
+}
+const L = () => (stato.ruolo === "clinica" ? "it" : linguaUtente());
+const tr = (it, en) => (L() === "en" ? en : it);
+const SPECIE_EN = { cane: "Dog", gatto: "Cat", coniglio: "Rabbit", uccello: "Bird", cavallo: "Horse", altro: "Other" };
+const specie = (s) => (L() === "en" && s ? SPECIE_EN[s.toLowerCase()] || s : s);
+
+function pulsanteLingua() {
+  if (stato.ruolo === "clinica") return "";
+  const altra = L() === "en" ? "it" : "en";
+  return `<button class="btn piccolo lingua" id="b-lingua" data-lingua="${altra}"
+    aria-label="${altra === "en" ? "Switch to English" : "Passa all'italiano"}">${altra === "en" ? "EN" : "IT"}</button>`;
+}
+function collegaLingua() {
+  const b = $("#b-lingua");
+  if (!b) return;
+  b.onclick = async () => {
+    const l = b.dataset.lingua;
+    try { localStorage.setItem("lingua", l); } catch { /* niente */ }
+    document.documentElement.lang = l;
+    if (stato.ruolo === "cliente") {
+      stato.cliente.lingua = l;
+      sb.rpc("imposta_lingua", { nuova: l }).then(() => {}, () => {}); // così anche le notifiche arrivano in quella lingua
+    }
+    router();
+  };
+}
+
 const fmtData = (s) => new Date(s + "T12:00:00")
-  .toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" });
+  .toLocaleDateString(L() === "en" ? "en-GB" : "it-IT", { day: "numeric", month: "long", year: "numeric" });
 const giorniTra = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
 const icona = (specie) => ({ cane: "🐕", gatto: "🐈", coniglio: "🐇", uccello: "🦜", cavallo: "🐎" }[(specie || "").toLowerCase()] || "🐾");
 
@@ -52,7 +90,9 @@ function toast(msg, errore = false) {
 }
 
 function mostra(html) {
+  document.documentElement.lang = L();
   app.innerHTML = html;
+  collegaLingua();
   const esci = $("#b-esci");
   if (esci) esci.onclick = async () => {
     await togliIscrizione();
@@ -100,28 +140,28 @@ function cardInstalla() {
   if (standalone() || (!isAndroid() && !isIOS())) return "";
   try { if (sessionStorage.getItem("installa-nascosta") === "1") return ""; } catch { /* niente */ }
   return `<div class="card installa" id="card-installa">
-    <button class="chiudi" id="x-installa" aria-label="Nascondi">×</button>
-    <strong>📲 Installa la Galleria</strong>
+    <button class="chiudi" id="x-installa" aria-label="${tr("Nascondi", "Hide")}">×</button>
+    <strong>📲 ${tr("Installa la Galleria", "Install the Gallery")}</strong>
     <div id="corpo-installa">${corpoInstalla()}</div></div>`;
 }
 
 function corpoInstalla() {
   if (isIOS()) {
     return `<ol class="passi">
-      <li>Apri questa pagina in <b>Safari</b></li>
-      <li>Tocca <b>Condividi</b> <span aria-hidden="true">⬆️</span></li>
-      <li>Scegli <b>Aggiungi alla schermata Home</b></li>
-      <li>Apri la Galleria dall'icona</li></ol>`;
+      <li>${tr("Apri questa pagina in <b>Safari</b>", "Open this page in <b>Safari</b>")}</li>
+      <li>${tr("Tocca <b>Condividi</b>", "Tap <b>Share</b>")} <span aria-hidden="true">⬆️</span></li>
+      <li>${tr("Scegli <b>Aggiungi alla schermata Home</b>", "Choose <b>Add to Home Screen</b>")}</li>
+      <li>${tr("Apri la Galleria dall'icona", "Open the Gallery from the new icon")}</li></ol>`;
   }
   if (promptInstalla) {
-    return `<p class="tenue piccolo-t">Avrai l'icona sul telefono e riceverai le notifiche.</p>
-      <button class="btn primario piccolo" id="b-installa">Installa</button>`;
+    return `<p class="tenue piccolo-t">${tr("Avrai l'icona sul telefono e riceverai le notifiche.", "You'll get an icon on your phone and receive notifications.")}</p>
+      <button class="btn primario piccolo" id="b-installa">${tr("Installa", "Install")}</button>`;
   }
   const intent = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end`;
   return `<ol class="passi">
-      <li>Apri in Chrome: <a class="btn piccolo" href="${intent}">Apri in Chrome</a></li>
-      <li>Tocca <b>⋮</b> in alto a destra</li>
-      <li>Scegli <b>Installa app</b> (o <b>Aggiungi a schermata Home</b>)</li></ol>`;
+      <li>${tr("Apri in Chrome:", "Open in Chrome:")} <a class="btn piccolo" href="${intent}">${tr("Apri in Chrome", "Open in Chrome")}</a></li>
+      <li>${tr("Tocca <b>⋮</b> in alto a destra", "Tap <b>⋮</b> at the top right")}</li>
+      <li>${tr("Scegli <b>Installa app</b> (o <b>Aggiungi a schermata Home</b>)", "Choose <b>Install app</b> (or <b>Add to Home screen</b>)")}</li></ol>`;
 }
 
 function aggiornaCardInstalla() {
@@ -152,24 +192,25 @@ function cardNotifiche() {
   if (nascosta) return "";
   if (pushSupportato() && Notification.permission === "granted") {
     return `<div class="card" id="card-notifiche" style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.7rem 1rem">
-      <span style="flex:1">Notifiche attive su questo dispositivo</span>
-      <button class="btn piccolo" id="b-prova-notifiche">Prova</button>
-      <button class="chiudi" id="x-notifiche" aria-label="Nascondi">×</button></div>`;
+      <span style="flex:1">${tr("Notifiche attive su questo dispositivo", "Notifications are on for this device")}</span>
+      <button class="btn piccolo" id="b-prova-notifiche">${tr("Prova", "Test")}</button>
+      <button class="chiudi" id="x-notifiche" aria-label="${tr("Nascondi", "Hide")}">×</button></div>`;
   }
   if (pushSupportato() && Notification.permission === "denied") return "";
-  const chi = stato.ruolo === "clinica" ? "un proprietario carica una foto di un tuo paziente" : "la clinica aggiunge una foto";
+  const chi = stato.ruolo === "clinica" ? "un proprietario carica una foto di un tuo paziente"
+    : tr("la clinica aggiunge una foto", "the clinic adds a photo");
   let corpo;
   if (isIOS() && !standalone()) {
     return ""; // su iPhone prima va installata: lo spiega il riquadro "Installa"
   } else if (!pushSupportato()) {
     return "";
   } else {
-    corpo = `<button class="btn primario piccolo" id="b-notifiche" style="margin-top:.6rem">Attiva notifiche</button>`;
+    corpo = `<button class="btn primario piccolo" id="b-notifiche" style="margin-top:.6rem">${tr("Attiva notifiche", "Turn on notifications")}</button>`;
   }
   return `<div class="card" id="card-notifiche" style="position:relative">
-    <button class="chiudi" id="x-notifiche" aria-label="Nascondi" style="position:absolute;top:6px;right:6px">×</button>
-    <strong>Ricevi un avviso</strong>
-    <p class="tenue piccolo-t" style="margin:.2rem 2rem 0 0">Ti arriva una notifica sul telefono quando ${chi}.</p>
+    <button class="chiudi" id="x-notifiche" aria-label="${tr("Nascondi", "Hide")}" style="position:absolute;top:6px;right:6px">×</button>
+    <strong>${tr("Ricevi un avviso", "Get notified")}</strong>
+    <p class="tenue piccolo-t" style="margin:.2rem 2rem 0 0">${tr("Ti arriva una notifica sul telefono quando", "You'll get a notification on your phone when")} ${chi}.</p>
     ${corpo}</div>`;
 }
 
@@ -195,13 +236,14 @@ async function attivaNotifiche(e) {
   if (btn) btn.disabled = true;
   try {
     const reg = await registraSW();
-    if (!reg) throw new Error("Questo browser non supporta le notifiche");
+    if (!reg) throw new Error(tr("Questo browser non supporta le notifiche", "This browser doesn't support notifications"));
     const permesso = await Notification.requestPermission();
-    if (permesso !== "granted") throw new Error("Notifiche non consentite. Puoi attivarle dalle impostazioni del browser.");
+    if (permesso !== "granted") throw new Error(tr("Notifiche non consentite. Puoi attivarle dalle impostazioni del browser.",
+      "Notifications are blocked. You can allow them in your browser settings."));
     await navigator.serviceWorker.ready;
     await salvaIscrizione(reg);
     $("#card-notifiche")?.remove();
-    toast("Notifiche attivate");
+    toast(tr("Notifiche attivate", "Notifications turned on"));
   } catch (err) {
     toast(err.message, true);
     if (btn) btn.disabled = false;
@@ -237,8 +279,9 @@ async function provaNotifiche(e) {
   try {
     const reg = await registraSW();
     await navigator.serviceWorker.ready;
-    await reg.showNotification("Prova 1 di 2", {
-      body: "Questa notifica è creata dal telefono stesso.", icon: "icona-192.png", tag: "prova-locale",
+    await reg.showNotification(tr("Prova 1 di 2", "Test 1 of 2"), {
+      body: tr("Questa notifica è creata dal telefono stesso.", "This notification is created by the phone itself."),
+      icon: "icona-192.png", tag: "prova-locale",
     });
     await salvaIscrizione(reg);
     const { data, error } = await sb.functions.invoke(FUNZIONE_NOTIFICHE, { body: { prova: true } });
@@ -248,16 +291,17 @@ async function provaNotifiche(e) {
       throw new Error(msg);
     }
     if (data?.inviate > 0) {
-      toast(`Prova 2 spedita a ${data.inviate} dispositiv${data.inviate === 1 ? "o" : "i"}: deve arrivare tra pochi secondi`);
+      toast(tr(`Prova 2 spedita a ${data.inviate} dispositiv${data.inviate === 1 ? "o" : "i"}: deve arrivare tra pochi secondi`,
+        "Test 2 sent: it should arrive in a few seconds"));
     } else if (data?.errori?.length) {
-      toast("Prova 2 non consegnata: " + data.errori[0], true);
+      toast(tr("Prova 2 non consegnata: ", "Test 2 not delivered: ") + data.errori[0], true);
     } else if (data && !("destinatari" in data)) {
       toast("La funzione notifiche su Supabase va aggiornata", true);
     } else {
-      toast("Nessun dispositivo iscritto per questo account", true);
+      toast(tr("Nessun dispositivo iscritto per questo account", "No device is registered for this account"), true);
     }
   } catch (err) {
-    toast("Prova non riuscita: " + err.message, true);
+    toast(tr("Prova non riuscita: ", "Test failed: ") + err.message, true);
   }
   btn.disabled = false;
 }
@@ -268,9 +312,13 @@ async function avvisa(fotoId, quante) {
     if (error) {
       let msg = error.message;
       try { msg = (await error.context.json()).errore || msg; } catch { /* niente */ }
-      toast("Avviso non inviato: " + msg, true);
+      if (stato.ruolo === "clinica") toast("Avviso non inviato: " + msg, true);
     } else if (data?.inviate > 0) {
-      toast(data.inviate === 1 ? "Avviso inviato" : `Avviso inviato a ${data.inviate} dispositivi`);
+      toast(stato.ruolo === "clinica"
+        ? (data.inviate === 1 ? "Avviso inviato" : `Avviso inviato a ${data.inviate} dispositivi`)
+        : tr("La clinica è stata avvisata", "The clinic has been notified"));
+    } else if (stato.ruolo !== "clinica") {
+      // il cliente non deve preoccuparsi se il veterinario non ha le notifiche attive
     } else if (data?.errori?.length) {
       toast("Avviso non consegnato: " + data.errori[0], true);
     } else if (data && "destinatari" in data) {
@@ -281,7 +329,7 @@ async function avvisa(fotoId, quante) {
       toast("Nessun dispositivo da avvisare", true);
     }
   } catch (err) {
-    toast("Avviso non inviato: " + err.message, true);
+    if (stato.ruolo === "clinica") toast("Avviso non inviato: " + err.message, true);
   }
 }
 
@@ -305,11 +353,12 @@ function layout(contenuto, indietro) {
   return `
     <header class="top"><div class="top-in">
       ${indietro
-        ? `<a class="indietro" href="${indietro}" aria-label="Indietro">←</a>`
+        ? `<a class="indietro" href="${indietro}" aria-label="${tr("Indietro", "Back")}">←</a>`
         : `<img class="logo-s" src="logo.png" alt="">`}
       <div class="top-tit"><strong>${esc(NOME_CLINICA)}</strong><span>${sotto}</span></div>
-      <button class="btn piccolo" id="b-account" title="Cambia password" aria-label="Cambia password">🔑</button>
-      <button class="btn piccolo" id="b-esci">Esci</button>
+      ${pulsanteLingua()}
+      <button class="btn piccolo" id="b-account" title="${tr("Cambia password", "Change password")}" aria-label="${tr("Cambia password", "Change password")}">🔑</button>
+      <button class="btn piccolo" id="b-esci">${tr("Esci", "Log out")}</button>
     </div>
     ${stato.responsabile && !indietro ? `<nav class="schede"><div class="schede-in">
       <a href="#/" class="${location.hash.startsWith("#/gestione") ? "" : "attiva"}">Pazienti</a>
@@ -356,7 +405,7 @@ async function comprimi(file, max = 1600, qualita = 0.85) {
     img = await new Promise((ok, ko) => {
       const i = new Image();
       i.onload = () => ok(i);
-      i.onerror = () => ko(new Error(`Formato non supportato: ${file.name}`));
+      i.onerror = () => ko(new Error(`${tr("Formato non supportato", "Unsupported format")}: ${file.name}`));
       i.src = URL.createObjectURL(file);
     });
   }
@@ -366,27 +415,28 @@ async function comprimi(file, max = 1600, qualita = 0.85) {
   c.height = Math.round(img.height * s);
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
   return new Promise((ok, ko) =>
-    c.toBlob((b) => (b ? ok(b) : ko(new Error("Compressione non riuscita"))), "image/jpeg", qualita));
+    c.toBlob((b) => (b ? ok(b) : ko(new Error(tr("Compressione non riuscita", "Could not process the photo")))), "image/jpeg", qualita));
 }
 
 // ---------------------------------------------------------------- cambio password (clienti e personale)
 function dialogPassword() {
   const chi = stato.ruolo === "clinica"
     ? esc(stato.utente.email)
-    : `codice <span class="codice">${esc(stato.cliente?.codice || "")}</span>`;
+    : `${tr("codice", "code")} <span class="codice">${esc(stato.cliente?.codice || "")}</span>`;
   const d = apriDialog(`
-    <div class="d-testa"><h3>🔑 Cambia password</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+    <div class="d-testa"><h3>🔑 ${tr("Cambia password", "Change password")}</h3><button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
     <p class="tenue piccolo-t" style="margin:-.4rem 0 1rem">Account: ${chi}</p>
     <form id="f-password">
       <input type="text" autocomplete="username" value="${esc(stato.utente.email)}" style="display:none">
-      <label>Password attuale<input id="p-attuale" type="password" autocomplete="current-password" required></label>
-      <label>Nuova password<input id="p-nuova" type="password" autocomplete="new-password" minlength="8" required></label>
-      <label>Ripeti la nuova password<input id="p-ripeti" type="password" autocomplete="new-password" minlength="8" required></label>
-      <label class="spunta-filtro"><input type="checkbox" id="p-mostra"> Mostra le password</label>
-      <p class="tenue piccolo-t" style="margin:0">Almeno 8 caratteri. Se la dimentichi, la clinica può dartene una nuova.</p>
+      <label>${tr("Password attuale", "Current password")}<input id="p-attuale" type="password" autocomplete="current-password" required></label>
+      <label>${tr("Nuova password", "New password")}<input id="p-nuova" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>${tr("Ripeti la nuova password", "Repeat the new password")}<input id="p-ripeti" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label class="spunta-filtro"><input type="checkbox" id="p-mostra"> ${tr("Mostra le password", "Show passwords")}</label>
+      <p class="tenue piccolo-t" style="margin:0">${tr("Almeno 8 caratteri. Se la dimentichi, la clinica può dartene una nuova.",
+        "At least 8 characters. If you forget it, the clinic can give you a new one.")}</p>
       <p class="msg" id="msg-password"></p>
-      <div class="d-azioni"><button type="button" class="btn" data-chiudi>Annulla</button>
-        <button class="btn primario">Salva</button></div>
+      <div class="d-azioni"><button type="button" class="btn" data-chiudi>${tr("Annulla", "Cancel")}</button>
+        <button class="btn primario">${tr("Salva", "Save")}</button></div>
     </form>`);
   $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
   $("#p-mostra", d).onchange = (e) =>
@@ -397,34 +447,37 @@ function dialogPassword() {
     const msg = $("#msg-password", d);
     const attuale = $("#p-attuale", d).value;
     const nuova = $("#p-nuova", d).value;
-    if (nuova.length < 8) { msg.textContent = "La nuova password deve avere almeno 8 caratteri."; return; }
-    if (nuova !== $("#p-ripeti", d).value) { msg.textContent = "Le due nuove password non sono uguali."; return; }
-    if (nuova === attuale) { msg.textContent = "La nuova password è uguale a quella attuale."; return; }
-    const btn = e.submitter; btn.disabled = true; btn.textContent = "Salvataggio…"; msg.textContent = "";
-    const fine = (testo) => { msg.textContent = testo; btn.disabled = false; btn.textContent = "Salva"; };
+    const uguale = tr("La nuova password è uguale a quella attuale.", "The new password is the same as the current one.");
+    if (nuova.length < 8) { msg.textContent = tr("La nuova password deve avere almeno 8 caratteri.", "The new password must be at least 8 characters."); return; }
+    if (nuova !== $("#p-ripeti", d).value) { msg.textContent = tr("Le due nuove password non sono uguali.", "The two new passwords don't match."); return; }
+    if (nuova === attuale) { msg.textContent = uguale; return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = tr("Salvataggio…", "Saving…"); msg.textContent = "";
+    const fine = (testo) => { msg.textContent = testo; btn.disabled = false; btn.textContent = tr("Salva", "Save"); };
+    const troppi = tr("Troppi tentativi. Aspetta qualche minuto e riprova.", "Too many attempts. Wait a few minutes and try again.");
 
     // Prima si controlla la password attuale
     const { error: e1 } = await sb.auth.signInWithPassword({ email: stato.utente.email, password: attuale });
-    if (e1) return fine(e1.status === 429 ? "Troppi tentativi. Aspetta qualche minuto e riprova." : "La password attuale non è corretta.");
+    if (e1) return fine(e1.status === 429 ? troppi : tr("La password attuale non è corretta.", "The current password is not correct."));
 
     const { error } = await sb.auth.updateUser({ password: nuova });
     if (error) {
-      return fine(/different|same/i.test(error.message) ? "La nuova password è uguale a quella attuale."
-        : /weak|short|characters/i.test(error.message) ? "Password troppo debole: allungala o aggiungi numeri e simboli."
-        : "Non riuscito: " + error.message);
+      return fine(/different|same/i.test(error.message) ? uguale
+        : /weak|short|characters/i.test(error.message) ? tr("Password troppo debole: allungala o aggiungi numeri e simboli.",
+          "Password too weak: make it longer or add numbers and symbols.")
+        : tr("Non riuscito: ", "Failed: ") + error.message);
     }
     d.close();
-    toast("Password cambiata");
+    toast(tr("Password cambiata", "Password changed"));
   };
 }
 
 // Due pulsanti: fotocamera o galleria. Le foto scelte si sommano e si possono togliere.
-function selettoreFoto(p, titolo = "Foto") {
+function selettoreFoto(p, titolo = tr("Foto", "Photos")) {
   return `<div class="scegli-foto">
     <span class="etichetta">${esc(titolo)}</span>
     <div class="due-btn">
-      <label class="btn" for="${p}-camera">📷 Scatta foto</label>
-      <label class="btn" for="${p}-galleria"> Galleria</label>
+      <label class="btn" for="${p}-camera">📷 ${tr("Scatta foto", "Take photo")}</label>
+      <label class="btn" for="${p}-galleria"> ${tr("Galleria", "Gallery")}</label>
     </div>
     <input id="${p}-camera" type="file" accept="image/*" capture="environment">
     <input id="${p}-galleria" type="file" accept="image/*" multiple>
@@ -438,7 +491,7 @@ function collegaSelettore(p) {
     const box = $(`#${p}-anteprime`);
     box.innerHTML = scelte.map((f, i) => `<span class="ant">
       <img src="${URL.createObjectURL(f)}" alt="">
-      <button type="button" class="togli" data-togli="${i}" aria-label="Togli questa foto">×</button></span>`).join("");
+      <button type="button" class="togli" data-togli="${i}" aria-label="${tr("Togli questa foto", "Remove this photo")}">×</button></span>`).join("");
     $$("[data-togli]", box).forEach((b) => (b.onclick = () => { scelte.splice(+b.dataset.togli, 1); disegna(); }));
   };
   for (const id of [`${p}-camera`, `${p}-galleria`]) {
@@ -472,13 +525,15 @@ async function caricaRuolo(user) {
     sincronizzaIscrizione();
     return true;
   }
-  const { data: cl } = await sb.from("clienti").select("id, nome, codice").eq("user_id", user.id).maybeSingle();
+  // La colonna "lingua" esiste solo dopo l'aggiornamento 4: se manca si legge senza
+  let { data: cl, error: ec } = await sb.from("clienti").select("id, nome, codice, lingua").eq("user_id", user.id).maybeSingle();
+  if (ec) ({ data: cl } = await sb.from("clienti").select("id, nome, codice").eq("user_id", user.id).maybeSingle());
   if (cl) {
     Object.assign(stato, { utente: user, ruolo: "cliente", cliente: cl });
     sincronizzaIscrizione();
     return true;
   }
-  stato.msgLogin = "Questo account non è collegato a nessun cliente.";
+  stato.msgLogin = tr("Questo account non è collegato a nessun cliente.", "This account is not linked to any client.");
   await sb.auth.signOut();
   return false;
 }
@@ -493,8 +548,8 @@ async function router() {
     if (sezione === "gestione" && stato.responsabile) return await paginaGestione();
     return stato.ruolo === "clinica" ? await paginaClienti() : await paginaMieiAnimali();
   } catch (e) {
-    mostra(layout(`<div class="card errore">Qualcosa è andato storto: ${esc(e.message)}</div>
-      <a class="btn" href="#/">Torna all'inizio</a>`));
+    mostra(layout(`<div class="card errore">${tr("Qualcosa è andato storto", "Something went wrong")}: ${esc(e.message)}</div>
+      <a class="btn" href="#/">${tr("Torna all'inizio", "Back to start")}</a>`));
   }
 }
 
@@ -507,74 +562,90 @@ function paginaConfig() {
     </div></main>`;
 }
 
+// Si apre sull'accesso dei clienti. Il personale usa il link in basso,
+// e questo telefono se lo ricorda per la volta dopo.
 function paginaLogin() {
-  app.innerHTML = `
-    <main class="login">
-      <div class="logo"><img src="logo.png" alt="Logo della clinica"></div>
-      <h1>${esc(NOME_CLINICA)}</h1>
-      <p class="sub">Galleria foto dei pazienti</p>
-      <div class="tabs" role="tablist">
-        <button class="tab attiva" data-tab="cliente" role="tab">Proprietario</button>
-        <button class="tab" data-tab="clinica" role="tab">Clinica</button>
-      </div>
-      <form id="f-login" class="card" novalidate>
-        <label><span id="l-user">Codice cliente</span>
-          <input id="i-user" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="Es. FIDO-482" required>
-        </label>
-        <label>Password
-          <input id="i-pass" type="password" autocomplete="current-password" required>
-        </label>
-        <button class="btn primario pieno" type="submit">Entra</button>
-        <p class="msg" id="msg">${esc(stato.msgLogin)}</p>
-      </form>
-      <p class="nota" id="nota">Codice e password te li consegna la clinica. Se li hai persi, chiedi una nuova password.</p>
-      ${cardInstalla()}
-    </main>`;
-  collegaInstalla();
+  let clinica = false;
+  try { clinica = localStorage.getItem("accesso-clinica") === "1"; } catch { /* niente */ }
+  const it = () => clinica; // l'accesso clinica è sempre in italiano
+  const t = (a, b) => (it() || linguaUtente() === "it" ? a : b);
+  document.documentElement.lang = it() ? "it" : linguaUtente();
+  const msgPrima = stato.msgLogin;
   stato.msgLogin = "";
 
-  let tab = "cliente";
-  const user = $("#i-user");
-  $$(".tab").forEach((b) => (b.onclick = () => {
-    tab = b.dataset.tab;
-    $$(".tab").forEach((x) => x.classList.toggle("attiva", x === b));
-    const clinica = tab === "clinica";
-    $("#l-user").textContent = clinica ? "Email" : "Codice cliente";
-    user.type = clinica ? "email" : "text";
-    user.placeholder = clinica ? "nome@clinica.it" : "Es. FIDO-482";
-    user.autocapitalize = clinica ? "off" : "characters";
-    $("#nota").textContent = clinica
-      ? "Accesso riservato al personale della clinica."
-      : "Codice e password te li consegna la clinica. Se li hai persi, chiedi una nuova password.";
-    $("#msg").textContent = "";
-    user.focus();
-  }));
+  const disegna = (valoreUser = "") => {
+    app.innerHTML = `
+    <main class="login">
+      ${clinica ? "" : `<div class="lingua-login">${pulsanteLingua()}</div>`}
+      <div class="logo"><img src="logo.png" alt="${t("Logo della clinica", "Clinic logo")}"></div>
+      <h1>${esc(NOME_CLINICA)}</h1>
+      <p class="sub">${clinica ? "Accesso personale della clinica" : t("Le foto del tuo animale", "Your pet's photos")}</p>
+      <form id="f-login" class="card form-login" novalidate>
+        ${clinica
+          ? `<label>Email<input id="i-user" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="nome@clinica.it" required></label>`
+          : `<label>${t("Codice cliente", "Client code")}
+              <input id="i-user" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="${t("Es. FIDO-482", "E.g. FIDO-482")}" required>
+            </label>`}
+        <label>Password
+          <span class="campo-pass"><input id="i-pass" type="password" autocomplete="current-password" required>
+          <button type="button" class="mostra-pass" id="b-occhio" aria-label="${t("Mostra la password", "Show password")}">👁</button></span>
+        </label>
+        <button class="btn primario pieno grande" type="submit">${t("Entra", "Log in")}</button>
+        <p class="msg" id="msg" role="alert">${esc(msgPrima)}</p>
+      </form>
+      ${clinica ? "" : `<p class="nota">${t(
+        "Codice e password sono nel messaggio che ti ha mandato la clinica. Se non li trovi, chiedi alla clinica una nuova password.",
+        "Your code and password are in the message the clinic sent you. If you can't find them, ask the clinic for a new password.")}</p>`}
+      ${clinica ? "" : cardInstalla()}
+      <p class="cambia-accesso"><button type="button" class="link" id="b-cambia">${clinica
+        ? `← ${t("Sono un cliente", "I'm a client")}`
+        : t("Accesso personale clinica", "Clinic staff login")}</button></p>
+    </main>`;
+    collegaInstalla();
+    collegaLingua();
+    $("#i-user").value = valoreUser;
 
-  $("#f-login").onsubmit = async (e) => {
-    e.preventDefault();
-    const msg = $("#msg");
-    const valore = user.value.trim();
-    const password = $("#i-pass").value;
-    if (!valore || !password) { msg.textContent = "Compila entrambi i campi."; return; }
-    const emails = tab === "cliente"
-      ? codiciPossibili(valore).map((c) => `${c.toLowerCase()}@${EMAIL_DOMINIO}`)
-      : [valore];
-    const btn = e.submitter || $("#f-login button");
-    btn.disabled = true; btn.textContent = "Accesso…"; msg.textContent = "";
-    let data, error;
-    for (const email of emails) {
-      ({ data, error } = await sb.auth.signInWithPassword({ email, password }));
-      if (!error || error.status === 429) break;
-    }
-    if (error) {
-      btn.disabled = false; btn.textContent = "Entra";
-      msg.textContent = error.status === 429
-        ? "Troppi tentativi. Aspetta qualche minuto e riprova."
-        : tab === "cliente" ? "Codice o password non corretti." : "Email o password non corrette.";
-      return;
-    }
-    if (await caricaRuolo(data.user)) { location.hash = "#/"; router(); }
+    $("#b-occhio").onclick = () => {
+      const p = $("#i-pass");
+      p.type = p.type === "password" ? "text" : "password";
+    };
+    $("#b-cambia").onclick = () => {
+      clinica = !clinica;
+      try { localStorage.setItem("accesso-clinica", clinica ? "1" : "0"); } catch { /* niente */ }
+      disegna();
+      $("#i-user").focus();
+    };
+
+    $("#f-login").onsubmit = async (e) => {
+      e.preventDefault();
+      const msg = $("#msg");
+      const valore = $("#i-user").value.trim();
+      const password = $("#i-pass").value;
+      if (!valore || !password) { msg.textContent = t("Scrivi codice e password.", "Please enter your code and password."); return; }
+      if (clinica && !valore.includes("@")) { msg.textContent = "Per il personale serve l'email. I clienti tornano indietro con “Sono un cliente”."; return; }
+      if (!clinica && valore.includes("@")) { msg.textContent = t("Sembra un'email: se sei del personale usa “Accesso personale clinica” qui sotto.",
+        "That looks like an email: clinic staff should use “Clinic staff login” below."); return; }
+      const emails = clinica ? [valore] : codiciPossibili(valore).map((c) => `${c.toLowerCase()}@${EMAIL_DOMINIO}`);
+      const btn = e.submitter || $("#f-login button[type=submit]");
+      btn.disabled = true; btn.textContent = t("Accesso…", "Logging in…"); msg.textContent = "";
+      let data, error;
+      for (const email of emails) {
+        ({ data, error } = await sb.auth.signInWithPassword({ email, password }));
+        if (!error || error.status === 429) break;
+      }
+      if (error) {
+        btn.disabled = false; btn.textContent = t("Entra", "Log in");
+        msg.textContent = error.status === 429
+          ? t("Troppi tentativi. Aspetta qualche minuto e riprova.", "Too many attempts. Wait a few minutes and try again.")
+          : clinica ? "Email o password non corrette."
+          : t("Codice o password non corretti. Controlla di averli scritti come nel messaggio della clinica.",
+            "Wrong code or password. Check that you typed them exactly as in the clinic's message.");
+        return;
+      }
+      if (await caricaRuolo(data.user)) { location.hash = "#/"; router(); }
+    };
   };
+  disegna();
 }
 
 async function paginaClienti() {
@@ -622,6 +693,7 @@ async function dialogNuovoCliente() {
     <form id="f-nuovo">
       <label>Nome e cognome del proprietario<input name="nome" required autocomplete="off"></label>
       <label>Telefono (facoltativo)<input name="telefono" type="tel" autocomplete="off" placeholder="Per inviare i dati su WhatsApp"></label>
+      <label>Lingua del cliente<select name="lingua"><option value="it">Italiano</option><option value="en">English (inglese)</option></select></label>
       <p class="tenue piccolo-t" style="margin:.2rem 0 .8rem">Primo animale (puoi aggiungerne altri dopo)</p>
       <div class="due">
         <label>Nome animale<input name="animale" autocomplete="off"></label>
@@ -648,9 +720,11 @@ async function dialogNuovoCliente() {
         });
         if (error) toast("Cliente creato, ma l'animale non è stato salvato", true);
       }
+      const lingua = f.get("lingua") === "en" ? "en" : "it";
+      if (lingua === "en") await salvaLingua(r.cliente.id, lingua);
       d.close();
       location.hash = `#/cliente/${r.cliente.id}`;
-      mostraCredenziali(r.cliente, r.codice, r.password);
+      mostraCredenziali({ ...r.cliente, lingua }, r.codice, r.password);
     } catch (err) {
       $("#msg-nuovo", d).textContent = err.message;
       btn.disabled = false; btn.textContent = "Crea e genera codice";
@@ -658,14 +732,41 @@ async function dialogNuovoCliente() {
   };
 }
 
+// Lingua del cliente salvata nel database (dopo l'aggiornamento 4). Se la colonna manca, non succede niente.
+async function salvaLingua(clienteId, lingua) {
+  try { await sb.from("clienti").update({ lingua }).eq("id", clienteId); } catch { /* niente */ }
+}
+async function leggiLingua(clienteId) {
+  try {
+    const { data, error } = await sb.from("clienti").select("lingua").eq("id", clienteId).maybeSingle();
+    return error ? null : data?.lingua || "it";
+  } catch { return null; }
+}
+
+function testiCredenziali(l, { nome, sito, codice, password }) {
+  return l === "en" ? {
+    messaggio: `Hello ${nome}! Here are your login details for the ${NOME_CLINICA} photo gallery:\n\n` +
+      `Website: ${sito}\nClient code: ${codice}\nPassword: ${password}\n\n` +
+      `After your first login you can choose your own password with the 🔑 button at the top.`,
+    titolo: "Photo gallery", saluto: `Dear ${nome}, here are your login details:`,
+    sito: "Website", codice: "Client code",
+    nota: "After your first login you can choose your own password with the 🔑 button at the top. If you lose it, the clinic will give you a new one.",
+  } : {
+    messaggio: `Ciao ${nome}! Ecco i tuoi dati per la galleria foto di ${NOME_CLINICA}:\n\n` +
+      `Sito: ${sito}\nCodice cliente: ${codice}\nPassword: ${password}\n\n` +
+      `Dopo il primo accesso puoi scegliere una password tua con il pulsante 🔑 in alto.`,
+    titolo: "Galleria foto", saluto: `Gentile ${nome}, ecco i suoi dati di accesso:`,
+    sito: "Sito", codice: "Codice cliente",
+    nota: "Dopo il primo accesso può scegliere una password sua con il pulsante 🔑 in alto. Se la perde, la clinica gliene darà una nuova.",
+  };
+}
+
 function mostraCredenziali(cliente, codice, password) {
   const sito = location.origin + location.pathname;
-  const testo = `Ciao ${cliente.nome}! Ecco i tuoi dati per la galleria foto di ${NOME_CLINICA}:\n\n` +
-    `Sito: ${sito}\nCodice cliente: ${codice}\nPassword: ${password}\n\n` +
-    `Dopo il primo accesso puoi scegliere una password tua con il pulsante 🔑 in alto.`;
+  let lingua = cliente.lingua === "en" ? "en" : "it";
   let tel = (cliente.telefono || "").replace(/\D/g, "").replace(/^00/, "");
   if (tel && !tel.startsWith("39") && tel.length <= 10) tel = "39" + tel;
-  const wa = `https://wa.me/${tel}?text=${encodeURIComponent(testo)}`;
+  const testi = () => testiCredenziali(lingua, { nome: cliente.nome, sito, codice, password });
 
   const d = apriDialog(`
     <div class="d-testa"><h3>Dati di accesso · ${esc(cliente.nome)}</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
@@ -673,26 +774,36 @@ function mostraCredenziali(cliente, codice, password) {
       <div><span>Codice cliente</span><span class="codice">${esc(codice)}</span></div>
       <div><span>Password</span><span class="codice">${esc(password)}</span></div>
     </div>
+    <label>Lingua del messaggio<select id="c-lingua">
+      <option value="it" ${lingua === "it" ? "selected" : ""}>Italiano</option>
+      <option value="en" ${lingua === "en" ? "selected" : ""}>English (inglese)</option></select></label>
     <p class="avviso">La password si vede solo adesso. Consegnala ora al cliente: se la perde, basterà generarne una nuova.</p>
     <div class="d-azioni">
       <button class="btn" id="b-copia">Copia</button>
       <button class="btn" id="b-stampa">Stampa</button>
-      <a class="btn primario" href="${wa}" target="_blank" rel="noopener">Invia su WhatsApp</a>
+      <a class="btn primario" id="b-wa" target="_blank" rel="noopener">Invia su WhatsApp</a>
     </div>`);
+  const aggiornaWa = () => { $("#b-wa", d).href = `https://wa.me/${tel}?text=${encodeURIComponent(testi().messaggio)}`; };
+  aggiornaWa();
+  $("#c-lingua", d).onchange = (e) => {
+    lingua = e.target.value === "en" ? "en" : "it";
+    aggiornaWa();
+    if (cliente.id) salvaLingua(cliente.id, lingua); // così anche l'app e le notifiche del cliente usano questa lingua
+  };
   $("#b-copia", d).onclick = async () => {
-    try { await navigator.clipboard.writeText(testo); toast("Copiato"); } catch { toast("Copia non riuscita", true); }
+    try { await navigator.clipboard.writeText(testi().messaggio); toast("Copiato"); } catch { toast("Copia non riuscita", true); }
   };
   $("#b-stampa", d).onclick = () => {
     const w = window.open("", "_blank");
     if (!w) return toast("Consenti le finestre pop-up per stampare", true);
-    w.document.write(`<!doctype html><meta charset="utf-8"><title>Accesso galleria</title>
+    const x = testi();
+    w.document.write(`<!doctype html><html lang="${lingua}"><meta charset="utf-8"><title>${esc(x.titolo)}</title>
       <body style="font:18px/1.6 system-ui,sans-serif;padding:40px;max-width:600px">
-      <h2>${esc(NOME_CLINICA)} · Galleria foto</h2><p>Gentile ${esc(cliente.nome)}, ecco i suoi dati di accesso:</p>
-      <p>Sito: <b>${esc(sito)}</b><br>Codice cliente: <b style="font-family:monospace;font-size:22px">${esc(codice)}</b><br>
+      <h2>${esc(NOME_CLINICA)} · ${esc(x.titolo)}</h2><p>${esc(x.saluto)}</p>
+      <p>${esc(x.sito)}: <b>${esc(sito)}</b><br>${esc(x.codice)}: <b style="font-family:monospace;font-size:22px">${esc(codice)}</b><br>
       Password: <b style="font-family:monospace;font-size:22px">${esc(password)}</b></p>
-      <p style="color:#555">Dopo il primo accesso può scegliere una password sua con il pulsante 🔑 in alto.
-      Se la perde, la clinica gliene darà una nuova.</p>
-      <script>window.onload=()=>window.print()<\/script></body>`);
+      <p style="color:#555">${esc(x.nota)}</p>
+      <script>window.onload=()=>window.print()<\/script></body></html>`);
     w.document.close();
   };
 }
@@ -705,11 +816,15 @@ async function paginaCliente(id) {
   if (!c) throw new Error("Cliente non trovato");
   const staff = await elencoStaff();
   const nomeVet = (vid) => staff.find((s) => s.user_id === vid)?.nome;
+  c.lingua = await leggiLingua(c.id); // null se l'aggiornamento 4 non è installato
 
   mostra(layout(`
     <div class="card">
       <div class="riga-titolo" style="margin-bottom:.4rem"><h2>${esc(c.nome)}</h2></div>
       <p class="tenue" style="margin:0 0 1rem">Codice <span class="codice">${esc(c.codice)}</span>${c.telefono ? ` · ${esc(c.telefono)}` : ""}</p>
+      ${c.lingua ? `<label class="riga-lingua">Lingua del cliente
+        <select id="sel-lingua"><option value="it" ${c.lingua === "it" ? "selected" : ""}>Italiano</option>
+        <option value="en" ${c.lingua === "en" ? "selected" : ""}>English (inglese)</option></select></label>` : ""}
       <div class="azioni">
         <button class="btn piccolo" id="b-reset">Nuova password</button>
         <button class="btn piccolo pericolo" id="b-elimina">Elimina cliente</button>
@@ -747,6 +862,13 @@ async function paginaCliente(id) {
     if (error) { toast("Errore: " + error.message, true); e.submitter.disabled = false; return; }
     toast(`${nome} aggiunto`);
     paginaCliente(id);
+  };
+
+  const sl = $("#sel-lingua");
+  if (sl) sl.onchange = async () => {
+    c.lingua = sl.value === "en" ? "en" : "it";
+    await salvaLingua(c.id, c.lingua);
+    toast(c.lingua === "en" ? "Il cliente vedrà l'app in inglese" : "Il cliente vedrà l'app in italiano");
   };
 
   $("#b-reset").onclick = async (e) => {
@@ -871,21 +993,21 @@ async function paginaMieiAnimali() {
   }
   mostra(layout(`
     ${cardInstalla()}${cardNotifiche()}
-    <div class="riga-titolo"><h2>I tuoi animali</h2></div>
+    <div class="riga-titolo"><h2>${tr("I tuoi animali", "Your pets")}</h2></div>
     <ul class="lista">${animali.length ? animali.map((a) => `
       <li><a class="voce" href="#/animale/${a.id}">
         <span class="ico" aria-hidden="true">${icona(a.specie)}</span>
         <span class="info"><strong>${esc(a.nome)}</strong>
-          <span>${a.foto[0]?.count ?? 0} foto</span></span>
+          <span>${a.foto[0]?.count ?? 0} ${tr("foto", (a.foto[0]?.count ?? 0) === 1 ? "photo" : "photos")}</span></span>
         <span class="freccia">›</span></a></li>`).join("")
-      : `<li class="vuoto">La clinica non ha ancora aggiunto i tuoi animali.</li>`}</ul>`));
+      : `<li class="vuoto">${tr("La clinica non ha ancora aggiunto i tuoi animali.", "The clinic hasn't added your pets yet.")}</li>`}</ul>`));
 }
 
 async function paginaAnimale(id) {
   const { data: an, error } = await sb
     .from("animali").select("id, nome, specie, razza, cliente_id, veterinario_id, clienti(nome)").eq("id", id).maybeSingle();
   if (error) throw error;
-  if (!an) throw new Error("Animale non trovato");
+  if (!an) throw new Error(tr("Animale non trovato", "Pet not found"));
   const staff = stato.ruolo === "clinica" ? await elencoStaff() : [];
   const { data: foto, error: e2 } = await sb
     .from("foto").select("*").eq("animale_id", id)
@@ -901,7 +1023,7 @@ async function paginaAnimale(id) {
     <div class="card testata-animale">
       <span class="ico" aria-hidden="true">${icona(an.specie)}</span>
       <div><h2>${esc(an.nome)}</h2>
-        <span class="tenue piccolo-t">${esc([an.specie, an.razza].filter(Boolean).join(" · "))}${clinica && an.clienti ? ` · ${esc(an.clienti.nome)}` : ""}</span></div>
+        <span class="tenue piccolo-t">${esc([specie(an.specie), an.razza].filter(Boolean).join(" · "))}${clinica && an.clienti ? ` · ${esc(an.clienti.nome)}` : ""}</span></div>
     </div>
     ${clinica ? schedeAnimale(id, "galleria") : ""}
     ${clinica ? `<div class="card"><label style="margin:0">Veterinario di riferimento
@@ -909,33 +1031,33 @@ async function paginaAnimale(id) {
       <p class="tenue piccolo-t" style="margin:.4rem 0 0">Riceve l'avviso quando il proprietario carica una foto. Se non c'è nessuno, l'avviso va ai responsabili.</p></div>` : ""}
 
     <form class="card" id="f-foto">
-      <h3 style="margin-bottom:.8rem">Aggiungi foto</h3>
+      <h3 style="margin-bottom:.8rem">${tr("Aggiungi foto", "Add photos")}</h3>
       ${selettoreFoto("g")}
-      <p class="consiglio">📏 Consiglio: metti una moneta o un righello accanto alla ferita, con la stessa luce e la stessa distanza ogni volta. Così il confronto tra le foto è affidabile.</p>
-      <label>Data della foto<input id="i-data" type="date" value="${oggi()}" max="${oggi()}" required></label>
-      <label>Note e dettagli (facoltativo)<textarea id="i-note" placeholder="Es. arrossamento ridotto, punti tolti, medicazione cambiata…"></textarea></label>
-      <button class="btn primario pieno" id="b-carica">Carica</button>
+      <p class="consiglio">📏 ${tr("Consiglio: metti una moneta o un righello accanto alla ferita, con la stessa luce e la stessa distanza ogni volta. Così il confronto tra le foto è affidabile.", "Tip: put a coin or a ruler next to the wound, with the same light and distance every time. This makes the photos easy to compare.")}</p>
+      <label>${tr("Data della foto", "Photo date")}<input id="i-data" type="date" value="${oggi()}" max="${oggi()}" required></label>
+      <label>${tr("Note e dettagli (facoltativo)", "Notes (optional)")}<textarea id="i-note" placeholder="${tr("Es. arrossamento ridotto, punti tolti, medicazione cambiata…", "E.g. less redness, stitches removed, dressing changed…")}"></textarea></label>
+      <button class="btn primario pieno grande" id="b-carica">${tr("Carica", "Upload")}</button>
     </form>
 
-    <div class="riga-titolo"><h3>Andamento · ${foto.length} foto</h3>
-      ${foto.length >= 2 ? `<button class="btn piccolo" id="b-confronta">Confronta due foto</button>` : ""}</div>
+    <div class="riga-titolo"><h3>${tr("Andamento", "Progress")} · ${foto.length} ${tr("foto", foto.length === 1 ? "photo" : "photos")}</h3>
+      ${foto.length >= 2 ? `<button class="btn piccolo" id="b-confronta">${tr("Confronta due foto", "Compare two photos")}</button>` : ""}</div>
     <div id="galleria">
-      <div class="barra-confronto">Tocca due foto da confrontare</div>
+      <div class="barra-confronto">${tr("Tocca due foto da confrontare", "Tap two photos to compare")}</div>
       <div class="timeline">${foto.length ? foto.map((f, i) => `
         <article class="foto-card" data-i="${i}">
           <span class="spunta" aria-hidden="true">✓</span>
-          ${url[f.percorso] ? `<img src="${url[f.percorso]}" alt="Foto del ${fmtData(f.data_foto)}" loading="lazy">` : `<p class="vuoto">Immagine non disponibile</p>`}
+          ${url[f.percorso] ? `<img src="${url[f.percorso]}" alt="${tr("Foto del", "Photo of")} ${fmtData(f.data_foto)}" loading="lazy">` : `<p class="vuoto">${tr("Immagine non disponibile", "Image not available")}</p>`}
           <div class="foto-corpo">
             <div class="foto-riga">
               <strong>${fmtData(f.data_foto)}</strong>
-              <span class="giorno">Giorno ${giorniTra(primo, f.data_foto)}</span>
-              <span class="badge ${f.autore_ruolo === "clinica" ? "clinica" : "proprietario"}">${f.autore_ruolo === "clinica" ? "Clinica" : "Proprietario"}</span>
+              <span class="giorno">${tr("Giorno", "Day")} ${giorniTra(primo, f.data_foto)}</span>
+              <span class="badge ${f.autore_ruolo === "clinica" ? "clinica" : "proprietario"}">${f.autore_ruolo === "clinica" ? tr("Clinica", "Clinic") : tr("Proprietario", "Owner")}</span>
             </div>
             ${f.note ? `<p class="foto-note">${esc(f.note)}</p>` : ""}
-            ${mia(f) ? `<div class="azioni" style="margin-top:.7rem"><button class="btn piccolo pericolo" data-elimina="${i}">Elimina</button></div>` : ""}
+            ${mia(f) ? `<div class="azioni" style="margin-top:.7rem"><button class="btn piccolo pericolo" data-elimina="${i}">${tr("Elimina", "Delete")}</button></div>` : ""}
           </div>
         </article>`).join("")
-      : `<div class="vuoto card">Nessuna foto ancora. Carica la prima qui sopra.</div>`}</div>
+      : `<div class="vuoto card">${tr("Nessuna foto ancora. Carica la prima qui sopra.", "No photos yet. Upload the first one above.")}</div>`}</div>
     </div>
     ${clinica ? `<div style="margin-top:2rem"><button class="btn pericolo piccolo" id="b-elimina-animale">Elimina ${esc(an.nome)} e le sue foto</button></div>` : ""}
   `, clinica ? `#/cliente/${an.cliente_id}` : "#/"));
@@ -956,7 +1078,7 @@ async function paginaAnimale(id) {
   $("#f-foto").onsubmit = async (e) => {
     e.preventDefault();
     const files = [...fotoScelte()];
-    if (!files.length) return toast("Scegli almeno una foto", true);
+    if (!files.length) return toast(tr("Scegli almeno una foto", "Choose at least one photo"), true);
     const data = $("#i-data").value || oggi();
     const note = $("#i-note").value.trim() || null;
     const btn = $("#b-carica");
@@ -964,7 +1086,7 @@ async function paginaAnimale(id) {
     let ok = 0;
     let ultima = null;
     for (const [n, file] of files.entries()) {
-      btn.textContent = `Caricamento ${n + 1} di ${files.length}…`;
+      btn.textContent = tr(`Caricamento ${n + 1} di ${files.length}…`, `Uploading ${n + 1} of ${files.length}…`);
       try {
         const blob = await comprimi(file);
         const percorso = `${id}/${crypto.randomUUID()}.jpg`;
@@ -976,27 +1098,27 @@ async function paginaAnimale(id) {
         ultima = nuova.id;
         ok++;
       } catch (err) {
-        toast(`Errore su ${file.name}: ${err.message}`, true);
+        toast(`${tr("Errore su", "Error with")} ${file.name}: ${err.message}`, true);
       }
     }
     if (ok) {
-      toast(ok === 1 ? "Foto caricata" : `${ok} foto caricate`);
+      toast(ok === 1 ? tr("Foto caricata", "Photo uploaded") : tr(`${ok} foto caricate`, `${ok} photos uploaded`));
       avvisa(ultima, ok);
       paginaAnimale(id);
     }
-    else { btn.disabled = false; btn.textContent = "Carica"; }
+    else { btn.disabled = false; btn.textContent = tr("Carica", "Upload"); }
   };
 
   // elimina foto
   $$("[data-elimina]").forEach((b) => (b.onclick = async (e) => {
     e.stopPropagation();
     const f = foto[+b.dataset.elimina];
-    if (!confirm(`Eliminare la foto del ${fmtData(f.data_foto)}?`)) return;
+    if (!confirm(tr(`Eliminare la foto del ${fmtData(f.data_foto)}?`, `Delete the photo from ${fmtData(f.data_foto)}?`))) return;
     b.disabled = true;
     const { error } = await sb.from("foto").delete().eq("id", f.id);
     if (error) { toast(error.message, true); b.disabled = false; return; }
     await sb.storage.from(BUCKET).remove([f.percorso]);
-    toast("Foto eliminata");
+    toast(tr("Foto eliminata", "Photo deleted"));
     paginaAnimale(id);
   }));
 
@@ -1009,14 +1131,14 @@ async function paginaAnimale(id) {
     galleria.classList.remove("confronto-attivo");
     $$(".foto-card", galleria).forEach((c) => c.classList.remove("selez"));
     const b = $("#b-confronta");
-    if (b) { b.classList.remove("attivo"); b.textContent = "Confronta due foto"; }
+    if (b) { b.classList.remove("attivo"); b.textContent = tr("Confronta due foto", "Compare two photos"); }
   };
   const bc = $("#b-confronta");
   if (bc) bc.onclick = () => {
     if (confronto) return azzera();
     confronto = true;
     galleria.classList.add("confronto-attivo");
-    bc.classList.add("attivo"); bc.textContent = "Annulla confronto";
+    bc.classList.add("attivo"); bc.textContent = tr("Annulla confronto", "Cancel compare");
   };
 
   $$(".foto-card img", galleria).forEach((img) => (img.onclick = () => {
@@ -1025,8 +1147,8 @@ async function paginaAnimale(id) {
     const f = foto[i];
     if (!confronto) {
       apriDialog(`
-        <div class="d-testa"><h3>${fmtData(f.data_foto)} · giorno ${giorniTra(primo, f.data_foto)}</h3>
-          <button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+        <div class="d-testa"><h3>${fmtData(f.data_foto)} · ${tr("giorno", "day")} ${giorniTra(primo, f.data_foto)}</h3>
+          <button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
         <div class="zoom"><img src="${img.src}" alt=""></div>
         ${f.note ? `<p class="foto-note">${esc(f.note)}</p>` : ""}`, true);
       return;
@@ -1037,11 +1159,11 @@ async function paginaAnimale(id) {
       const [a, b] = scelte.map((x) => foto[x]).sort((x, y) => (x.data_foto < y.data_foto ? -1 : 1));
       const diff = giorniTra(a.data_foto, b.data_foto);
       apriDialog(`
-        <div class="d-testa"><h3>Confronto · ${diff === 0 ? "stesso giorno" : `${diff} ${diff === 1 ? "giorno" : "giorni"} di distanza`}</h3>
-          <button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+        <div class="d-testa"><h3>${tr("Confronto", "Comparison")} · ${diff === 0 ? tr("stesso giorno", "same day") : tr(`${diff} ${diff === 1 ? "giorno" : "giorni"} di distanza`, `${diff} ${diff === 1 ? "day" : "days"} apart`)}</h3>
+          <button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
         <div class="confronto">
           ${[a, b].map((f) => `<figure><img src="${url[f.percorso]}" alt="">
-            <figcaption><strong>${fmtData(f.data_foto)}</strong> · giorno ${giorniTra(primo, f.data_foto)}
+            <figcaption><strong>${fmtData(f.data_foto)}</strong> · ${tr("giorno", "day")} ${giorniTra(primo, f.data_foto)}
             ${f.note ? `<br><span class="tenue">${esc(f.note)}</span>` : ""}</figcaption></figure>`).join("")}
         </div>`, true);
       azzera();
