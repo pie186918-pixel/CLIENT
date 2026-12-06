@@ -6,10 +6,6 @@
 
 // Da completare a cura della clinica
 export const PRIVACY = {
-  titolare: "[Ragione sociale e indirizzo della clinica]",
-  contatto: "[Email o telefono della clinica per le richieste sulla privacy]",
-  conservazione_it: "[Per quanto tempo la clinica conserva foto e dati, es. per tutta la durata delle cure e poi per X anni]",
-  conservazione_en: "[How long the clinic keeps photos and data, e.g. for the whole treatment and then X years]",
   aggiornata: "6 dicembre 2026",
 };
 
