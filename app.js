@@ -397,11 +397,18 @@ function apriDialog(html, largo = false) {
   return d;
 }
 
-async function chiamaFunzione(body) {
+async function chiamaFunzione(body, riprova = true) {
   const { data, error } = await sb.functions.invoke(FUNZIONE_GESTIONE, { body });
   if (error) {
+    const stato401 = error.context?.status === 401;
+    // Accesso non più valido: si rinnova e si riprova una volta, senza far rientrare
+    if (stato401 && riprova) {
+      const { error: er } = await sb.auth.refreshSession();
+      if (!er) return chiamaFunzione(body, false);
+    }
     let msg = error.message;
     try { msg = (await error.context.json()).errore || msg; } catch { /* niente */ }
+    if (stato401) msg = "Accesso scaduto: premi Esci e rientra. Se succede ancora, la funzione su Supabase va controllata.";
     throw new Error(msg);
   }
   return data;
