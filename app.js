@@ -16,8 +16,10 @@ const BUCKET_CARTELLA = "cartella"; // cartella chirurgica: solo personale
 // Il personale entra con un nome utente (es. mario.rossi). Dietro c'è un'email interna mai usata.
 // Gli account vecchi con un'email vera continuano a funzionare.
 const STAFF_DOMINIO = EMAIL_DOMINIO.replace(/^clienti\./, "staff.");
-const nomeUtente = (email) => String(email || "").replace(new RegExp(`@${STAFF_DOMINIO.replace(/\./g, "\\.")}$`), "");
-const haNomeUtente = (email) => String(email || "").endsWith("@" + STAFF_DOMINIO);
+const nomeUtente = (email) => String(email || "")
+  .replace(new RegExp(`@(${STAFF_DOMINIO}|${EMAIL_DOMINIO})$`.replace(/\./g, "\\.")), "");
+const haNomeUtente = (email) => String(email || "").endsWith("@" + STAFF_DOMINIO)
+  || String(email || "").endsWith("@" + EMAIL_DOMINIO);
 // "Dott.ssa Maria Rossi" -> "maria.rossi"
 const proponiUtente = (nome) => String(nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
   .replace(/\b(dott\.ssa|dr\.ssa|dottoressa|dottore|dott|dr|prof)(\.|\b)/g, " ")
@@ -407,8 +409,14 @@ async function chiamaFunzione(body, riprova = true) {
       if (!er) return chiamaFunzione(body, false);
     }
     let msg = error.message;
-    try { msg = (await error.context.json()).errore || msg; } catch { /* niente */ }
-    if (stato401) msg = "Accesso scaduto: premi Esci e rientra. Se succede ancora, la funzione su Supabase va controllata.";
+    let dettaglio = "";
+    try { const j = await error.context.json(); msg = j.errore || j.msg || j.message || msg; dettaglio = j.msg || j.message || ""; } catch { /* niente */ }
+    if (stato401) {
+      msg = /invalid jwt|jwt/i.test(dettaglio)
+        ? "Supabase rifiuta l'accesso alla funzione (Verify JWT): nella funzione disattiva \"Verify JWT\" e premi Deploy."
+        : "Accesso scaduto: premi Esci e rientra. Se succede ancora, la funzione su Supabase va controllata.";
+      console.warn("Funzione: 401", dettaglio || msg);
+    }
     throw new Error(msg);
   }
   return data;
@@ -701,7 +709,10 @@ function paginaLogin() {
         return;
       }
       const emails = clinica
-        ? [valore.includes("@") ? valore.toLowerCase() : `${valore.toLowerCase()}@${STAFF_DOMINIO}`]
+        ? (valore.includes("@") ? [valore.toLowerCase()]
+          // Prima l'indirizzo giusto del personale, poi quello dei clienti
+          // (alcuni account del personale sono stati registrati così)
+          : [`${valore.toLowerCase()}@${STAFF_DOMINIO}`, `${valore.toLowerCase()}@${EMAIL_DOMINIO}`])
         : codiciPossibili(valore).map((c) => `${c.toLowerCase()}@${EMAIL_DOMINIO}`);
       const btn = e.submitter || $("#f-login button[type=submit]");
       btn.disabled = true; btn.textContent = t("Accesso…", "Logging in…"); msg.textContent = "";
