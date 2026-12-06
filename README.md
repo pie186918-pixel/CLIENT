@@ -60,3 +60,6 @@ e conviene tenere il progetto Supabase in una regione europea.
   così eliminando un cliente si cancellano anche questi file.
 - Pulsante **🔑** in alto: clienti e personale possono cambiare la propria password (almeno 8 caratteri).
   I nuovi codici cliente nel formato `FIDO-482` richiedono la funzione `gestione-clienti` aggiornata su Supabase.
+- `supabase/aggiornamento-4-lingua.sql`: lingua del cliente (italiano/inglese).
+- `supabase/aggiornamento-5-spazio.sql`: riquadro **Spazio per le foto** in Gestione (solo personale).
+  Nella cartella chirurgica si caricano al massimo 10 foto per voce.

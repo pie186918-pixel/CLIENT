@@ -495,7 +495,7 @@ function selettoreFoto(p, titolo = tr("Foto", "Photos")) {
   </div>`;
 }
 
-function collegaSelettore(p) {
+function collegaSelettore(p, massimo = Infinity) {
   const scelte = [];
   const disegna = () => {
     const box = $(`#${p}-anteprime`);
@@ -506,7 +506,18 @@ function collegaSelettore(p) {
   };
   for (const id of [`${p}-camera`, `${p}-galleria`]) {
     const inp = $(`#${id}`);
-    inp.onchange = () => { scelte.push(...inp.files); inp.value = ""; disegna(); };
+    inp.onchange = () => {
+      const nuove = [...inp.files];
+      const posto = massimo - scelte.length;
+      if (nuove.length > posto) {
+        toast(posto > 0
+          ? tr(`Massimo ${massimo} foto: ne ho aggiunte ${posto}`, `Maximum ${massimo} photos: ${posto} added`)
+          : tr(`Massimo ${massimo} foto per volta`, `Maximum ${massimo} photos at a time`), true);
+      }
+      scelte.push(...nuove.slice(0, Math.max(0, posto)));
+      inp.value = "";
+      disegna();
+    };
   }
   return () => scelte;
 }
@@ -913,7 +924,15 @@ async function paginaGestione() {
   if (error) throw error;
   const io = stato.utente.id;
 
+  // Spazio usato (aggiornamento 5). Se la funzione non c'è ancora, il riquadro spiega cosa fare.
+  let spazio = null;
+  try {
+    const { data, error: es } = await sb.rpc("uso_spazio");
+    spazio = es ? { errore: true } : (Array.isArray(data) ? data[0] : data);
+  } catch { spazio = { errore: true }; }
+
   mostra(layout(`
+    ${cardSpazio(spazio)}
     <div class="riga-titolo"><h2>Personale della clinica</h2></div>
     <ul class="lista" style="margin-bottom:1rem">${staff.map((s) => `
       <li class="voce" style="flex-wrap:wrap">
@@ -1023,6 +1042,47 @@ async function paginaGestione() {
       paginaGestione();
     } catch (err) { toast(err.message, true); b.disabled = false; }
   }));
+}
+
+// Limiti del piano gratuito di Supabase
+const LIMITE_FILE = 1024 ** 3;        // 1 GB per tutte le foto (galleria + cartella)
+const LIMITE_DATABASE = 500 * 1024 ** 2; // 500 MB
+
+function misura(byte) {
+  const b = Number(byte) || 0;
+  if (b >= 1024 ** 3) return `${(b / 1024 ** 3).toLocaleString("it-IT", { maximumFractionDigits: 2 })} GB`;
+  if (b >= 1024 ** 2) return `${Math.round(b / 1024 ** 2)} MB`;
+  return `${Math.round(b / 1024)} KB`;
+}
+
+function barra(usato, limite) {
+  const pct = Math.min(100, (usato / limite) * 100);
+  const livello = pct >= 95 ? "pieno" : pct >= 80 ? "attenzione" : "";
+  return `<div class="barra-spazio ${livello}" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100">
+    <span style="width:${pct.toFixed(1)}%"></span></div>`;
+}
+
+function cardSpazio(sp) {
+  if (!sp) return "";
+  if (sp.errore) {
+    return `<div class="card"><strong>Spazio usato</strong>
+      <p class="tenue piccolo-t" style="margin:.3rem 0 0">Per vederlo va eseguito
+      <span class="codice">supabase/aggiornamento-5-spazio.sql</span> nel SQL Editor di Supabase.</p></div>`;
+  }
+  const file = Number(sp.byte_foto) + Number(sp.byte_cartella);
+  const pct = Math.round((file / LIMITE_FILE) * 100);
+  const pctDb = Math.round((Number(sp.byte_database) / LIMITE_DATABASE) * 100);
+  const avviso = pct >= 95 ? `<p class="msg" style="margin-top:.6rem">Spazio quasi finito: presto non si potranno caricare altre foto.</p>`
+    : pct >= 80 ? `<p class="avviso" style="margin:.6rem 0 0">Lo spazio per le foto sta finendo. Valutate di eliminare foto vecchie o di passare al piano a pagamento.</p>` : "";
+  return `<div class="card spazio">
+    <div class="riga-spazio"><strong>Spazio per le foto</strong><span>${misura(file)} di 1 GB · ${pct}%</span></div>
+    ${barra(file, LIMITE_FILE)}
+    <ul class="dettaglio-spazio">
+      <li><span>Galleria condivisa</span><span>${Number(sp.numero_foto)} foto · ${misura(sp.byte_foto)}</span></li>
+      <li><span>Cartella chirurgica</span><span>${Number(sp.numero_cartella)} foto · ${misura(sp.byte_cartella)}</span></li>
+      <li><span>Database (testi)</span><span>${misura(sp.byte_database)} di 500 MB · ${pctDb}%</span></li>
+    </ul>
+    ${avviso}</div>`;
 }
 
 function mostraCredenzialiStaff({ nome, utente, email, password }) {
@@ -1299,7 +1359,7 @@ async function paginaCartella(id) {
       <h3 style="margin-bottom:.8rem">Nuova voce</h3>
       <label>Data<input id="v-data" type="date" value="${oggi()}" max="${oggi()}" required></label>
       <label>Note<textarea id="v-nota" placeholder="Es. intervento eseguito, reperti, cose da ricordare per il prossimo controllo…"></textarea></label>
-      ${selettoreFoto("v", "Foto (facoltative)")}
+      ${selettoreFoto("v", "Foto (facoltative, massimo 10)")}
       <button class="btn primario pieno" id="b-salva-voce">Salva nella cartella</button>
     </form>
 
@@ -1319,7 +1379,7 @@ async function paginaCartella(id) {
     : `<div class="vuoto card">Nessuna voce ancora. Aggiungi la prima qui sopra.</div>`}</div>
   `, `#/cliente/${an.cliente_id}`));
 
-  const fotoScelte = collegaSelettore("v");
+  const fotoScelte = collegaSelettore("v", 10); // massimo 10 foto per voce
 
   $("#f-voce").onsubmit = async (e) => {
     e.preventDefault();
