@@ -70,3 +70,8 @@ e conviene tenere il progetto Supabase in una regione europea.
 - La libreria Supabase è fissata alla versione 2.120.0 in `app.js`.
 - `supabase/aggiornamento-8-video.sql`: video brevi. Il sito li comprime prima di caricarli (primi 5 secondi, 640 px, senza audio, circa 0,1-0,4 MB).
 - `supabase/aggiornamento-9-permessi.sql`: il responsabile elimina tutti i clienti; un veterinario solo quelli con animali tutti suoi. Rimuovendo un veterinario si sceglie a chi passare i suoi pazienti.
+- **Backblaze B2** (10 GB gratis, senza carta): foto e video nuovi vanno su Backblaze, quelli vecchi restano su Supabase.
+  Serve la funzione `supabase/functions/archivio/index.ts` (nome: `archivio`, con **Verify JWT spento**)
+  e i Secrets `B2_KEY_ID`, `B2_APP_KEY`, `B2_BUCKET`, `B2_ENDPOINT` (es. `https://s3.eu-central-003.backblazeb2.com`), `B2_REGION` (es. `eu-central-003`).
+  Il bucket su Backblaze deve essere **privato**. I file su Backblaze hanno percorsi che iniziano con `b2/`.
+  I video ora sono in 720p con l'audio (circa 1,5-2 MB per 5 secondi), le foto fino a 2400 px.

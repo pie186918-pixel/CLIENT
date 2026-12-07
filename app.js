@@ -4,7 +4,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { testoPrivacy } from "./privacy.js";
 import {
   SUPABASE_URL, SUPABASE_ANON_KEY, NOME_CLINICA, EMAIL_DOMINIO,
-  FUNZIONE_GESTIONE, FUNZIONE_NOTIFICHE, VAPID_PUBLIC_KEY,
+  FUNZIONE_GESTIONE, FUNZIONE_NOTIFICHE, FUNZIONE_ARCHIVIO, VAPID_PUBLIC_KEY,
 } from "./config.js";
 
 const app = document.getElementById("app");
@@ -402,14 +402,14 @@ function apriDialog(html, largo = false) {
   return d;
 }
 
-async function chiamaFunzione(body, riprova = true) {
-  const { data, error } = await sb.functions.invoke(FUNZIONE_GESTIONE, { body });
+async function chiamaFunzione(body, riprova = true, funzione = FUNZIONE_GESTIONE) {
+  const { data, error } = await sb.functions.invoke(funzione, { body });
   if (error) {
     const stato401 = error.context?.status === 401;
     // Accesso non più valido: si rinnova e si riprova una volta, senza far rientrare
     if (stato401 && riprova) {
       const { error: er } = await sb.auth.refreshSession();
-      if (!er) return chiamaFunzione(body, false);
+      if (!er) return chiamaFunzione(body, false, funzione);
     }
     let msg = error.message;
     let dettaglio = "";
@@ -425,14 +425,59 @@ async function chiamaFunzione(body, riprova = true) {
   return data;
 }
 
+// ---------------------------------------------------------------- file (Supabase e Backblaze)
+// I file nuovi vanno su Backblaze B2 tramite la funzione "archivio" e hanno percorsi che iniziano con "b2/".
+// Quelli caricati prima restano su Supabase e si vedono come sempre.
+const eB2 = (p) => String(p || "").startsWith("b2/");
+
 async function urlFirmati(percorsi, bucket = BUCKET) {
-  if (!percorsi.length) return {};
-  const { data, error } = await sb.storage.from(bucket).createSignedUrls(percorsi, 3600);
-  if (error) throw error;
-  return Object.fromEntries(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
+  const out = {};
+  const vecchi = percorsi.filter((p) => !eB2(p));
+  const nuovi = percorsi.filter(eB2);
+  if (vecchi.length) {
+    const { data, error } = await sb.storage.from(bucket).createSignedUrls(vecchi, 3600);
+    if (error) throw error;
+    data.filter((d) => d.signedUrl).forEach((d) => (out[d.path] = d.signedUrl));
+  }
+  if (nuovi.length) {
+    try {
+      const r = await chiamaFunzione({ azione: "link", percorsi: nuovi }, true, FUNZIONE_ARCHIVIO);
+      Object.assign(out, r?.url || {});
+    } catch (err) {
+      console.warn("Archivio:", err.message);
+      toast(tr("Alcune foto non si vedono: ", "Some photos can't be shown: ") + err.message, true);
+    }
+  }
+  return out;
 }
 
-async function comprimi(file, max = 1600, qualita = 0.85) {
+// Carica un file pronto su Backblaze e restituisce il percorso da salvare nel database
+async function caricaFile(spazio, animaleId, { blob, tipo, estensione }) {
+  const fd = new FormData();
+  fd.append("azione", "carica");
+  fd.append("spazio", spazio);
+  fd.append("animale", animaleId);
+  fd.append("file", new File([blob], `file.${estensione}`, { type: tipo }));
+  const r = await chiamaFunzione(fd, true, FUNZIONE_ARCHIVIO);
+  if (!r?.percorso) throw new Error(tr("caricamento non riuscito", "upload failed"));
+  return r.percorso;
+}
+
+// Toglie i file: va chiamata DOPO aver cancellato le righe dal database
+// (Backblaze cancella solo i file che il database non usa più)
+async function eliminaFile(percorsi, bucket = BUCKET) {
+  const vecchi = percorsi.filter((p) => p && !eB2(p));
+  const nuovi = percorsi.filter(eB2);
+  for (let i = 0; i < vecchi.length; i += 100) {
+    await sb.storage.from(bucket).remove(vecchi.slice(i, i + 100)).catch(() => {});
+  }
+  for (let i = 0; i < nuovi.length; i += 500) {
+    await chiamaFunzione({ azione: "elimina", percorsi: nuovi.slice(i, i + 500) }, true, FUNZIONE_ARCHIVIO)
+      .catch((err) => console.warn("Archivio:", err.message));
+  }
+}
+
+async function comprimi(file, max = 2400, qualita = 0.88) {
   let img;
   try {
     img = await createImageBitmap(file, { imageOrientation: "from-image" });
@@ -542,25 +587,60 @@ function dialogPassword() {
 }
 
 // ---------------------------------------------------------------- video brevi
-// Il video non si carica così com'è: il sito lo "riguarda" su una tela piccola (lato lungo 640 px),
-// senza audio, e lo registra di nuovo a bassa qualità. Si tengono solo i primi 5 secondi.
-// Un video del telefono da 10-15 MB diventa circa 0,3-0,4 MB, quanto una foto o poco più.
+// Il video non si carica così com'è: il sito lo "riguarda" in 720p (lato lungo 1280 px)
+// con l'audio e lo registra di nuovo. Si tengono solo i primi 5 secondi.
+// Un video del telefono da 10-15 MB diventa circa 1,5-2 MB.
 const MAX_SECONDI_VIDEO = 5;
-const LATO_VIDEO = 640;
-const BITRATE_VIDEO = 500_000; // bit al secondo
+const LATO_VIDEO = 1280;
+const BITRATE_VIDEO = 2_500_000; // bit al secondo
+const BITRATE_AUDIO = 128_000;
 const eVideo = (percorso) => /\.(mp4|webm)$/i.test(percorso || "");
 
-function formatoVideo() {
+function formatoVideo(conAudio = false) {
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return null;
   // MP4 prima (si vede ovunque, anche su iPhone), poi WebM
-  for (const t of ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]) {
+  const tipi = conAudio
+    ? ["video/mp4;codecs=avc1,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"]
+    : ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+  for (const t of tipi) {
     if (MediaRecorder.isTypeSupported(t)) return t;
   }
   return null;
 }
 
+// L'audio si legge a parte e si suona in una "presa" interna, non dagli altoparlanti.
+// Il contesto audio va acceso al tocco del pulsante (Safari lo richiede): vedi sbloccaAudio().
+let contestoAudio = null;
+function sbloccaAudio() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!contestoAudio) contestoAudio = new AC();
+    if (contestoAudio.state === "suspended") contestoAudio.resume().catch(() => {});
+  } catch { contestoAudio = null; }
+}
+
+async function audioDelVideo(file) {
+  if (!contestoAudio) return null;
+  try {
+    if (contestoAudio.state === "suspended") {
+      await Promise.race([contestoAudio.resume(), new Promise((ok) => setTimeout(ok, 1000))]);
+    }
+    if (contestoAudio.state !== "running") return null;
+    const dati = await file.arrayBuffer();
+    const buffer = await new Promise((ok, ko) => {
+      const p = contestoAudio.decodeAudioData(dati, ok, ko);
+      if (p?.then) p.then(ok, ko);
+    });
+    return buffer && buffer.length ? buffer : null;
+  } catch {
+    return null; // video senza audio o formato che il browser non sa leggere: si va avanti senza
+  }
+}
+
 async function comprimiVideo(file, avanzamento = () => {}) {
-  const mime = formatoVideo();
+  const audio = await audioDelVideo(file);
+  const mime = formatoVideo(!!audio) || formatoVideo(false);
   if (!mime) {
     throw new Error(tr("questo browser non riesce a preparare i video. Prova con Chrome o con Safari aggiornato.",
       "this browser can't prepare videos. Try Chrome or an up-to-date Safari."));
@@ -585,12 +665,27 @@ async function comprimiVideo(file, avanzamento = () => {}) {
     const ctx = c.getContext("2d");
     const durata = Math.min(MAX_SECONDI_VIDEO, Number.isFinite(v.duration) && v.duration > 0 ? v.duration : MAX_SECONDI_VIDEO);
 
-    const rec = new MediaRecorder(c.captureStream(24), { mimeType: mime, videoBitsPerSecond: BITRATE_VIDEO });
+    const tracce = c.captureStream(30).getVideoTracks();
+    let suono = null;
+    if (audio) {
+      const presa = contestoAudio.createMediaStreamDestination();
+      suono = contestoAudio.createBufferSource();
+      suono.buffer = audio;
+      suono.connect(presa);
+      tracce.push(...presa.stream.getAudioTracks());
+    }
+    const rec = new MediaRecorder(new MediaStream(tracce),
+      { mimeType: mime, videoBitsPerSecond: BITRATE_VIDEO, audioBitsPerSecond: BITRATE_AUDIO });
     const pezzi = [];
     rec.ondataavailable = (e) => { if (e.data?.size) pezzi.push(e.data); };
     const finito = new Promise((ok) => (rec.onstop = ok));
     let attivo = true;
-    const ferma = () => { if (!attivo) return; attivo = false; v.pause(); try { rec.stop(); } catch { /* già fermo */ } };
+    const ferma = () => {
+      if (!attivo) return;
+      attivo = false; v.pause();
+      try { suono?.stop(); } catch { /* già fermo */ }
+      try { rec.stop(); } catch { /* già fermo */ }
+    };
 
     const disegna = () => {
       if (!attivo) return;
@@ -603,6 +698,7 @@ async function comprimiVideo(file, avanzamento = () => {}) {
     await v.play();
     ctx.drawImage(v, 0, 0, c.width, c.height);
     rec.start(250);
+    suono?.start(0, v.currentTime || 0);
     disegna();
     const sicurezza = setTimeout(ferma, (durata + 4) * 1000);
     await finito;
@@ -644,8 +740,8 @@ function selettoreFoto(p, titolo = tr("Foto e video", "Photos and videos")) {
     <input id="${p}-camera" type="file" accept="image/*" capture="environment">
     <input id="${p}-video" type="file" accept="video/*" capture="environment">
     <input id="${p}-galleria" type="file" accept="image/*,video/*" multiple>
-    <p class="tenue piccolo-t nota-video">${tr(`Video: massimo ${MAX_SECONDI_VIDEO} secondi, senza audio (se è più lungo si tengono i primi ${MAX_SECONDI_VIDEO}).`,
-      `Videos: up to ${MAX_SECONDI_VIDEO} seconds, no sound (longer videos are cut to the first ${MAX_SECONDI_VIDEO}).`)}</p>
+    <p class="tenue piccolo-t nota-video">${tr(`Video: massimo ${MAX_SECONDI_VIDEO} secondi, con audio (se è più lungo si tengono i primi ${MAX_SECONDI_VIDEO}).`,
+      `Videos: up to ${MAX_SECONDI_VIDEO} seconds, with sound (longer videos are cut to the first ${MAX_SECONDI_VIDEO}).`)}</p>
     <div class="anteprime" id="${p}-anteprime"></div>
   </div>`;
 }
@@ -1161,8 +1257,17 @@ async function paginaCliente(id) {
     if (!confirm(`Eliminare ${c.nome}, tutti i suoi animali e tutte le foto?\n\nNon si può annullare.`)) return;
     e.target.disabled = true;
     try {
+      // I file su Backblaze li toglie il sito dopo l'eliminazione: prima si annotano i percorsi
+      const { data: anim } = await sb.from("animali").select("id").eq("cliente_id", c.id);
+      const ids = (anim || []).map((a) => a.id);
+      let suB2 = [];
+      if (ids.length) {
+        const { data: ff } = await sb.from("foto").select("percorso").in("animale_id", ids);
+        const { data: vv } = await sb.from("cartella_privata").select("percorsi").in("animale_id", ids);
+        suB2 = [...(ff || []).map((f) => f.percorso), ...(vv || []).flatMap((v) => v.percorsi || [])].filter(eB2);
+      }
       await chiamaFunzione({ azione: "elimina", cliente_id: c.id });
-      toast("Cliente eliminato");
+      if (suB2.length) await eliminaFile(suB2);
       location.hash = "#/";
     } catch (err) { toast(err.message, true); e.target.disabled = false; }
   };
@@ -1181,8 +1286,13 @@ async function paginaGestione() {
     const { data, error: es } = await sb.rpc("uso_spazio");
     spazio = es ? { errore: true } : (Array.isArray(data) ? data[0] : data);
   } catch { spazio = { errore: true }; }
+  // Spazio su Backblaze (foto e video nuovi)
+  let spazioB2 = null;
+  try { spazioB2 = await chiamaFunzione({ azione: "spazio" }, true, FUNZIONE_ARCHIVIO); }
+  catch (err) { spazioB2 = { errore: err.message }; }
 
   mostra(layout(`
+    ${cardSpazioB2(spazioB2)}
     ${cardSpazio(spazio)}
     <div class="riga-titolo"><h2>Personale della clinica</h2></div>
     <ul class="lista" style="margin-bottom:1rem">${staff.map((s) => `
@@ -1350,13 +1460,37 @@ function cardSpazio(sp) {
   const avviso = pct >= 95 ? `<p class="msg" style="margin-top:.6rem">Spazio quasi finito: presto non si potranno caricare altre foto.</p>`
     : pct >= 80 ? `<p class="avviso" style="margin:.6rem 0 0">Lo spazio per le foto sta finendo. Valutate di eliminare foto vecchie o di passare al piano a pagamento.</p>` : "";
   return `<div class="card spazio">
-    <div class="riga-spazio"><strong>Spazio per le foto</strong><span>${misura(file)} di 1 GB · ${pct}%</span></div>
+    <div class="riga-spazio"><strong>Spazio Supabase (foto vecchie)</strong><span>${misura(file)} di 1 GB · ${pct}%</span></div>
     ${barra(file, LIMITE_FILE)}
     <ul class="dettaglio-spazio">
       <li><span>Galleria condivisa</span><span>${Number(sp.numero_foto)} foto · ${misura(sp.byte_foto)}</span></li>
       <li><span>Cartella chirurgica</span><span>${Number(sp.numero_cartella)} foto · ${misura(sp.byte_cartella)}</span></li>
       <li><span>Database (testi)</span><span>${misura(sp.byte_database)} di 500 MB · ${pctDb}%</span></li>
     </ul>
+    ${avviso}</div>`;
+}
+
+const LIMITE_B2 = 10 * 1000 ** 3; // 10 GB gratis su Backblaze (in GB "decimali", come li conta Backblaze)
+
+function cardSpazioB2(sp) {
+  if (!sp) return "";
+  if (sp.errore) {
+    return `<div class="card"><strong>Spazio su Backblaze</strong>
+      <p class="tenue piccolo-t" style="margin:.3rem 0 0">Non disponibile: ${esc(sp.errore)}.
+      Controlla che la funzione <span class="codice">archivio</span> sia pubblicata su Supabase con i Secrets di Backblaze.</p></div>`;
+  }
+  const file = Number(sp.byte_foto) + Number(sp.byte_cartella);
+  const pct = Math.round((file / LIMITE_B2) * 100);
+  const avviso = pct >= 95 ? `<p class="msg" style="margin-top:.6rem">Spazio quasi finito: presto non si potranno caricare altre foto e video.</p>`
+    : pct >= 80 ? `<p class="avviso" style="margin:.6rem 0 0">Lo spazio sta finendo: valutate di eliminare foto e video vecchi.</p>` : "";
+  return `<div class="card spazio">
+    <div class="riga-spazio"><strong>Spazio su Backblaze</strong><span>${(file / 1000 ** 3).toLocaleString("it-IT", { maximumFractionDigits: 2 })} GB di 10 GB · ${pct}%</span></div>
+    ${barra(file, LIMITE_B2)}
+    <ul class="dettaglio-spazio">
+      <li><span>Galleria condivisa</span><span>${Number(sp.numero_foto)} file · ${misura(sp.byte_foto)}</span></li>
+      <li><span>Cartella chirurgica</span><span>${Number(sp.numero_cartella)} file · ${misura(sp.byte_cartella)}</span></li>
+    </ul>
+    <p class="tenue piccolo-t" style="margin:.6rem 0 0">Qui finiscono foto e video nuovi. Quelli caricati prima restano nello spazio Supabase qui sotto.</p>
     ${avviso}</div>`;
 }
 
@@ -1486,7 +1620,7 @@ async function paginaAnimale(id) {
       <div class="timeline">${foto.length ? foto.map((f, i) => `
         <article class="foto-card" data-i="${i}">
           <span class="spunta" aria-hidden="true">✓</span>
-          ${url[f.percorso] && eVideo(f.percorso) ? `<div class="foto-video"><video src="${url[f.percorso]}#t=0.1" controls playsinline muted loop preload="metadata"></video></div>`
+          ${url[f.percorso] && eVideo(f.percorso) ? `<div class="foto-video"><video src="${url[f.percorso]}#t=0.1" controls playsinline loop preload="metadata"></video></div>`
             : url[f.percorso] ? `<div class="foto-img"><img class="foto-base" src="${url[f.percorso]}" alt="${tr("Foto del", "Photo of")} ${fmtData(f.data_foto)}" loading="lazy">
             ${disegnoDi[f.id] && url[disegnoDi[f.id].percorso] ? `<img class="disegno" src="${url[disegnoDi[f.id].percorso]}" alt="" aria-hidden="true">` : ""}</div>`
             : `<p class="vuoto">${tr("Immagine non disponibile", "Image not available")}</p>`}
@@ -1613,6 +1747,7 @@ async function paginaAnimale(id) {
   // caricamento
   $("#f-foto").onsubmit = async (e) => {
     e.preventDefault();
+    sbloccaAudio(); // va fatto subito, al tocco, per leggere l'audio dei video
     const files = [...fotoScelte()];
     if (!files.length) return toast(tr("Scegli almeno una foto", "Choose at least one photo"), true);
     const data = $("#i-data").value || oggi();
@@ -1629,12 +1764,10 @@ async function paginaAnimale(id) {
             `Preparing video ${n + 1} of ${files.length}… ${Math.round(x * 100)}%`);
         });
         btn.textContent = tr(`Caricamento ${n + 1} di ${files.length}…`, `Uploading ${n + 1} of ${files.length}…`);
-        const percorso = `${id}/${crypto.randomUUID()}.${estensione}`;
-        const { error: eu } = await sb.storage.from(BUCKET).upload(percorso, blob, { contentType: tipo });
-        if (eu) throw eu;
+        const percorso = await caricaFile("foto", id, { blob, estensione, tipo });
         const { data: nuova, error: ei } = await sb.from("foto")
           .insert({ animale_id: id, percorso, data_foto: data, note }).select("id").single();
-        if (ei) { await sb.storage.from(BUCKET).remove([percorso]); throw ei; }
+        if (ei) { await eliminaFile([percorso]); throw ei; }
         ultima = nuova.id;
         ok++;
       } catch (err) {
@@ -1657,7 +1790,7 @@ async function paginaAnimale(id) {
     b.disabled = true;
     const { error } = await sb.from("foto").delete().eq("id", f.id);
     if (error) { toast(error.message, true); b.disabled = false; return; }
-    await sb.storage.from(BUCKET).remove([f.percorso, ...(disegnoDi[f.id] ? [disegnoDi[f.id].percorso] : [])]);
+    await eliminaFile([f.percorso, ...(disegnoDi[f.id] ? [disegnoDi[f.id].percorso] : [])]);
     toast(tr("Foto eliminata", "Photo deleted"));
     paginaAnimale(id);
   }));
@@ -1730,13 +1863,14 @@ async function paginaAnimale(id) {
     if (!confirm(`Eliminare ${an.nome} e tutte le sue ${foto.length} foto?\n\nNon si può annullare.`)) return;
     ba.disabled = true;
     const percorsi = [...foto.map((f) => f.percorso), ...disegni.map((x) => x.percorso)];
-    for (let i = 0; i < percorsi.length; i += 100) await sb.storage.from(BUCKET).remove(percorsi.slice(i, i + 100));
     // anche i file della cartella chirurgica
     const { data: voci } = await sb.from("cartella_privata").select("percorsi").eq("animale_id", id);
     const privati = (voci || []).flatMap((v) => v.percorsi || []);
-    for (let i = 0; i < privati.length; i += 100) await sb.storage.from(BUCKET_CARTELLA).remove(privati.slice(i, i + 100));
+    // Prima si cancella dal database, poi i file (Backblaze toglie solo quelli non più usati)
     const { error } = await sb.from("animali").delete().eq("id", id);
     if (error) { toast(error.message, true); ba.disabled = false; return; }
+    await eliminaFile(percorsi);
+    await eliminaFile(privati, BUCKET_CARTELLA);
     toast(`${an.nome} eliminato`);
     location.hash = `#/cliente/${an.cliente_id}`;
   };
@@ -1914,7 +2048,7 @@ async function paginaCartella(id) {
         </div>
         ${v.nota ? `<p class="foto-note">${esc(v.nota)}</p>` : ""}
         ${v.percorsi?.length ? `<div class="miniature">${v.percorsi.map((p) => url[p] && eVideo(p)
-          ? `<video src="${url[p]}#t=0.1" controls playsinline muted loop preload="metadata"></video>`
+          ? `<video src="${url[p]}#t=0.1" controls playsinline loop preload="metadata"></video>`
           : url[p]
           ? `<img src="${url[p]}" alt="Foto del ${fmtData(v.data_voce)}" loading="lazy" data-voce="${i}">`
           : `<span class="tenue piccolo-t">Immagine non disponibile</span>`).join("")}</div>` : ""}
@@ -1927,6 +2061,7 @@ async function paginaCartella(id) {
 
   $("#f-voce").onsubmit = async (e) => {
     e.preventDefault();
+    sbloccaAudio(); // va fatto subito, al tocco, per leggere l'audio dei video
     const files = [...fotoScelte()];
     const nota = $("#v-nota").value.trim() || null;
     if (!nota && !files.length) return toast("Scrivi una nota o scegli almeno una foto", true);
@@ -1940,10 +2075,7 @@ async function paginaCartella(id) {
           btn.textContent = `Preparo il video ${n + 1} di ${files.length}… ${Math.round(x * 100)}%`;
         });
         btn.textContent = `Caricamento ${n + 1} di ${files.length}…`;
-        const percorso = `${id}/${crypto.randomUUID()}.${estensione}`;
-        const { error: eu } = await sb.storage.from(BUCKET_CARTELLA).upload(percorso, blob, { contentType: tipo });
-        if (eu) throw eu;
-        percorsi.push(percorso);
+        percorsi.push(await caricaFile("cartella", id, { blob, estensione, tipo }));
       } catch (err) {
         toast(`Errore su ${file.name}: ${err.message}`, true);
       }
@@ -1953,7 +2085,7 @@ async function paginaCartella(id) {
     const { error: ei } = await sb.from("cartella_privata")
       .insert({ animale_id: id, data_voce: $("#v-data").value || oggi(), nota, percorsi });
     if (ei) {
-      if (percorsi.length) await sb.storage.from(BUCKET_CARTELLA).remove(percorsi);
+      if (percorsi.length) await eliminaFile(percorsi, BUCKET_CARTELLA);
       toast("Errore: " + ei.message, true);
       btn.disabled = false; btn.textContent = "Salva nella cartella";
       return;
@@ -1968,7 +2100,7 @@ async function paginaCartella(id) {
     b.disabled = true;
     const { error } = await sb.from("cartella_privata").delete().eq("id", v.id);
     if (error) { toast(error.message, true); b.disabled = false; return; }
-    if (v.percorsi?.length) await sb.storage.from(BUCKET_CARTELLA).remove(v.percorsi);
+    if (v.percorsi?.length) await eliminaFile(v.percorsi, BUCKET_CARTELLA);
     toast("Voce eliminata");
     paginaCartella(id);
   }));
