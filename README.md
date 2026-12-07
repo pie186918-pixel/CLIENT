@@ -69,3 +69,4 @@ e conviene tenere il progetto Supabase in una regione europea.
 - `privacy.js`: testo dell'informativa (BOZZA: la clinica completa le parti tra [parentesi quadre]).
 - La libreria Supabase è fissata alla versione 2.120.0 in `app.js`.
 - `supabase/aggiornamento-8-video.sql`: video brevi. Il sito li comprime prima di caricarli (primi 5 secondi, 640 px, senza audio, circa 0,1-0,4 MB).
+- `supabase/aggiornamento-9-permessi.sql`: il responsabile elimina tutti i clienti; un veterinario solo quelli con animali tutti suoi. Rimuovendo un veterinario si sceglie a chi passare i suoi pazienti.

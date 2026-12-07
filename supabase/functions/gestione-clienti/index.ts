@@ -218,13 +218,26 @@ Deno.serve(async (req) => {
         if (membro.user_id === ud.user.id) {
           return json({ errore: "Non puoi rimuovere il tuo stesso account" }, 400);
         }
+        // I suoi pazienti passano a un collega (se indicato), altrimenti restano senza veterinario
+        // di riferimento e le notifiche vanno ai responsabili
+        let spostati = 0;
+        const passaA = String(body.passa_a ?? "");
+        if (passaA) {
+          if (passaA === membro.user_id) return json({ errore: "Scegli un altro collega" }, 400);
+          const { data: collega } = await admin.from("staff").select("user_id").eq("user_id", passaA).maybeSingle();
+          if (!collega) return json({ errore: "Collega non trovato" }, 404);
+          const { data: mossi, error: em } = await admin
+            .from("animali").update({ veterinario_id: passaA }).eq("veterinario_id", membro.user_id).select("id");
+          if (em) throw em;
+          spostati = mossi?.length ?? 0;
+        }
         await admin.from("staff").delete().eq("user_id", membro.user_id);
         const { error } = await admin.auth.admin.deleteUser(membro.user_id);
         if (error) {
           // Se non si può eliminare, l'account viene bloccato per sempre
           await admin.auth.admin.updateUserById(membro.user_id, { ban_duration: "876000h" });
         }
-        return json({ ok: true });
+        return json({ ok: true, spostati });
       }
 
       return json({ errore: "Azione sconosciuta" }, 400);
@@ -288,10 +301,15 @@ Deno.serve(async (req) => {
       return json({ cliente, codice: cliente.codice, password });
     }
 
-    // ---------- Elimina cliente, animali e foto ----------
+    // ---------- Elimina cliente, animali, foto, disegni e cartella ----------
+    // Il responsabile elimina tutti; un veterinario solo i clienti i cui animali sono tutti suoi pazienti
     if (body.azione === "elimina") {
       const { data: animali } = await admin
-        .from("animali").select("id").eq("cliente_id", cliente.id);
+        .from("animali").select("id, veterinario_id").eq("cliente_id", cliente.id);
+      const tuttiSuoi = (animali ?? []).length > 0 && (animali ?? []).every((a) => a.veterinario_id === ud.user.id);
+      if (staff.ruolo !== "responsabile" && !tuttiSuoi) {
+        return json({ errore: "Puoi eliminare solo i clienti i cui animali sono tutti tuoi pazienti. Chiedi al responsabile." }, 403);
+      }
       const ids = (animali ?? []).map((a) => a.id);
       if (ids.length) {
         const { data: foto } = await admin

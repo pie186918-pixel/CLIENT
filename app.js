@@ -1075,6 +1075,13 @@ function mostraCredenziali(cliente, codice, password) {
   };
 }
 
+// Il responsabile elimina tutti i clienti; un veterinario solo quelli con animali tutti suoi
+function puoEliminareCliente(c) {
+  if (stato.responsabile) return true;
+  const a = c.animali || [];
+  return a.length > 0 && a.every((x) => x.veterinario_id === stato.utente.id);
+}
+
 async function paginaCliente(id) {
   const { data: c, error } = await sb
     .from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie, razza, veterinario_id, foto(count))")
@@ -1094,8 +1101,9 @@ async function paginaCliente(id) {
         <option value="en" ${c.lingua === "en" ? "selected" : ""}>English (inglese)</option></select></label>` : ""}
       <div class="azioni">
         <button class="btn piccolo" id="b-reset">Nuova password</button>
-        <button class="btn piccolo pericolo" id="b-elimina">Elimina cliente</button>
+        ${puoEliminareCliente(c) ? `<button class="btn piccolo pericolo" id="b-elimina">Elimina cliente</button>` : ""}
       </div>
+      ${puoEliminareCliente(c) ? "" : `<p class="tenue piccolo-t" style="margin:.6rem 0 0">Puoi eliminare solo i clienti i cui animali sono tutti tuoi pazienti. Per gli altri chiedi al responsabile.</p>`}
     </div>
     <div class="riga-titolo"><h3>Animali</h3></div>
     <ul class="lista" style="margin-bottom:1rem">${c.animali.length ? c.animali.map((a) => `
@@ -1148,7 +1156,8 @@ async function paginaCliente(id) {
     e.target.disabled = false;
   };
 
-  $("#b-elimina").onclick = async (e) => {
+  const bel = $("#b-elimina");
+  if (bel) bel.onclick = async (e) => {
     if (!confirm(`Eliminare ${c.nome}, tutti i suoi animali e tutte le foto?\n\nNon si può annullare.`)) return;
     e.target.disabled = true;
     try {
@@ -1276,13 +1285,37 @@ async function paginaGestione() {
 
   $$("[data-rimuovi]").forEach((b) => (b.onclick = async () => {
     const s = staff.find((x) => x.user_id === b.dataset.rimuovi);
-    if (!confirm(`Rimuovere l'account di ${s.nome}? Non potrà più entrare. Le foto che ha caricato restano.`)) return;
-    b.disabled = true;
-    try {
-      await chiamaFunzione({ azione: "elimina_staff", user_id: s.user_id });
-      toast("Account rimosso");
-      paginaGestione();
-    } catch (err) { toast(err.message, true); b.disabled = false; }
+    const { count } = await sb.from("animali").select("id", { count: "exact", head: true }).eq("veterinario_id", s.user_id);
+    const pazienti = count || 0;
+    const colleghi = staff.filter((x) => x.user_id !== s.user_id);
+    const d = apriDialog(`
+      <div class="d-testa"><h3>Rimuovi ${esc(s.nome || "")}</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+      <form id="f-rimuovi">
+        <p style="margin-top:0">Non potrà più entrare. Le foto e le note che ha scritto restano.</p>
+        ${pazienti ? `<label>A chi passo i suoi ${pazienti} ${pazienti === 1 ? "paziente" : "pazienti"}?
+          <select id="r-passa">
+            ${colleghi.map((x) => `<option value="${x.user_id}">${esc(x.nome || nomeUtente(x.email))}${x.user_id === stato.utente.id ? " (tu)" : ""}</option>`).join("")}
+            <option value="">Nessuno: li assegno dopo (intanto gli avvisi vanno ai responsabili)</option>
+          </select></label>` : `<p class="tenue piccolo-t">Non è veterinario di riferimento di nessun paziente.</p>`}
+        <p class="msg" id="msg-rimuovi"></p>
+        <div class="d-azioni"><button type="button" class="btn" data-chiudi>Annulla</button>
+          <button class="btn pericolo">Rimuovi account</button></div>
+      </form>`);
+    $("#f-rimuovi", d).onsubmit = async (e) => {
+      e.preventDefault();
+      const passa_a = $("#r-passa", d)?.value || "";
+      e.submitter.disabled = true;
+      try {
+        const r = await chiamaFunzione({ azione: "elimina_staff", user_id: s.user_id, passa_a });
+        d.close();
+        const a = colleghi.find((x) => x.user_id === passa_a);
+        toast(r?.spostati ? `Account rimosso: ${r.spostati} pazienti passati a ${a?.nome || "un collega"}` : "Account rimosso");
+        paginaGestione();
+      } catch (err) {
+        $("#msg-rimuovi", d).textContent = err.message;
+        e.submitter.disabled = false;
+      }
+    };
   }));
 }
 
@@ -1487,7 +1520,7 @@ async function paginaAnimale(id) {
         </article>`).join("")
       : `<div class="vuoto card">${tr("Nessuna foto ancora. Carica la prima qui sopra.", "No photos yet. Upload the first one above.")}</div>`}</div>
     </div>
-    ${clinica ? `<div style="margin-top:2rem"><button class="btn pericolo piccolo" id="b-elimina-animale">Elimina ${esc(an.nome)} e le sue foto</button></div>` : ""}
+    ${clinica && (stato.responsabile || an.veterinario_id === stato.utente.id) ? `<div style="margin-top:2rem"><button class="btn pericolo piccolo" id="b-elimina-animale">Elimina ${esc(an.nome)} e le sue foto</button></div>` : ""}
   `, clinica ? `#/cliente/${an.cliente_id}` : "#/"));
 
   const sv = $("#sel-vet");
