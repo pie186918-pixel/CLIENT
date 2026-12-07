@@ -478,8 +478,8 @@ function dialogPassword() {
       <label>${tr("Nuova password", "New password")}<input id="p-nuova" type="password" autocomplete="new-password" minlength="8" required></label>
       <label>${tr("Ripeti la nuova password", "Repeat the new password")}<input id="p-ripeti" type="password" autocomplete="new-password" minlength="8" required></label>
       <label class="spunta-filtro"><input type="checkbox" id="p-mostra"> ${tr("Mostra le password", "Show passwords")}</label>
-      <p class="tenue piccolo-t" style="margin:0">${tr("Almeno 8 caratteri. Se la dimentichi, i veterinari possono dartene una nuova.",
-        "At least 8 characters. If you forget it, the vets can give you a new one.")}</p>
+      <p class="tenue piccolo-t" style="margin:0">${tr("Almeno 8 caratteri. Se la dimentichi, il veterinario può dartene una nuova.",
+        "At least 8 characters. If you forget it, your vet can give you a new one.")}</p>
       <p class="msg" id="msg-password"></p>
       <div class="d-azioni"><button type="button" class="btn" data-chiudi>${tr("Annulla", "Cancel")}</button>
         <button class="btn primario">${tr("Salva", "Save")}</button></div>
@@ -504,7 +504,7 @@ function dialogPassword() {
       router();
     } catch (err) {
       msg.textContent = /sconosciuta|Solo la clinica/i.test(err.message)
-        ? tr("Per ora non si può: chiedi ai veterinari.", "Not available yet: please ask the vets.")
+        ? tr("Per ora non si può: chiedi al veterinario.", "Not available yet: please ask your vet.")
         : err.message;
       btn.disabled = false;
     }
@@ -804,8 +804,8 @@ function paginaLogin() {
         <p class="msg" id="msg" role="alert">${esc(msgPrima)}</p>
       </form>
       ${clinica ? "" : `<p class="nota">${t(
-        "Codice e password sono nel messaggio che ti hanno mandato i veterinari. Se non li trovi, chiedi ai veterinari una nuova password.",
-        "Your code and password are in the message the vets sent you. If you can't find them, ask the vets for a new password.")}</p>`}
+        "Codice e password sono nel messaggio che ti ha mandato il veterinario. Se non li trovi, chiedi al veterinario una nuova password.",
+        "Your code and password are in the message your vet sent you. If you can't find them, ask your vet for a new password.")}</p>`}
       ${clinica ? "" : cardInstalla()}
       ${clinica ? "" : `<p class="piede" style="margin-top:1rem"><button type="button" class="link" id="b-privacy">${t("Informativa sulla privacy", "Privacy notice")}</button></p>`}
       <p class="cambia-accesso"><button type="button" class="link" id="b-cambia">${clinica
@@ -859,8 +859,8 @@ function paginaLogin() {
         msg.textContent = error.status === 429
           ? t("Troppi tentativi. Aspetta qualche minuto e riprova.", "Too many attempts. Wait a few minutes and try again.")
           : clinica ? "Nome utente o password non corretti. Il nome utente è quello che compare in Gestione (es. mario.rossi); se lì vedi ancora un'email, entra con l'email."
-          : t("Codice o password non corretti. Controlla di averli scritti come nel messaggio dei veterinari.",
-            "Wrong code or password. Check that you typed them exactly as in the vets' message.");
+          : t("Codice o password non corretti. Controlla di averli scritti come nel messaggio del veterinario.",
+            "Wrong code or password. Check that you typed them exactly as in your vet's message.");
         return;
       }
       if (await caricaRuolo(data.user)) { location.hash = "#/"; router(); }
@@ -1017,14 +1017,14 @@ function testiCredenziali(l, { nome, sito, codice, password }) {
       `After your first login you can choose your own password with the 🔑 button at the top.`,
     titolo: "Photo gallery", saluto: `Dear ${nome}, here are your login details:`,
     sito: "Website", codice: "Client code",
-    nota: "After your first login you can choose your own password with the 🔑 button at the top. If you lose it, the vets will give you a new one.",
+    nota: "After your first login you can choose your own password with the 🔑 button at the top. If you lose it, your vet will give you a new one.",
   } : {
     messaggio: `Ciao ${nome}! Ecco i tuoi dati per la galleria foto di ${NOME_CLINICA}:\n\n` +
       `Sito: ${sito}\nCodice cliente: ${codice}\nPassword: ${password}\n\n` +
       `Dopo il primo accesso puoi scegliere una password tua con il pulsante 🔑 in alto.`,
     titolo: "Galleria foto", saluto: `Gentile ${nome}, ecco i suoi dati di accesso:`,
     sito: "Sito", codice: "Codice cliente",
-    nota: "Dopo il primo accesso può scegliere una password sua con il pulsante 🔑 in alto. Se la perde, i veterinari gliene daranno una nuova.",
+    nota: "Dopo il primo accesso può scegliere una password sua con il pulsante 🔑 in alto. Se la perde, il veterinario gliene darà una nuova.",
   };
 }
 
