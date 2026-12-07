@@ -79,7 +79,42 @@ function collegaLingua() {
 const fmtData = (s) => new Date(s + "T12:00:00")
   .toLocaleDateString(L() === "en" ? "en-GB" : "it-IT", { day: "numeric", month: "long", year: "numeric" });
 const giorniTra = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
-const icona = (specie) => ({ cane: "🐕", gatto: "🐈", coniglio: "🐇", uccello: "🦜", cavallo: "🐎" }[(specie || "").toLowerCase()] || "🐾");
+// Iniziale del nome nel cerchio azzurro (al posto delle emoji degli animali)
+const iniziale = (nome) => esc((String(nome || "").trim().match(/\p{L}|\d/u) || ["?"])[0].toUpperCase());
+
+// Icone disegnate (al posto delle emoji): tratto sottile, prendono il colore del testo
+const ICONE = {
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>',
+  immagine: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+  telefono: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M12 7v7M9 11l3 3 3-3"/>',
+  attrezzi: '<path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L3 18l3 3 6.2-6.2a4 4 0 0 0 5.3-5.3l-2.5 2.5-2.5-.5-.5-2.5z"/>',
+  occhio: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  stetoscopio: '<path d="M5 3v5a5 5 0 0 0 10 0V3"/><path d="M10 13v2a4.5 4.5 0 0 0 9 0v-2"/><circle cx="19" cy="11" r="2"/>',
+  stella: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  persona: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  calendario: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  righello: '<rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4"/>',
+  matita: '<path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/>',
+  fumetto: '<path d="M4 5h16v11H9l-5 4z"/>',
+  lucchetto: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  sole: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  luna: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+  auto: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
+};
+const ic = (nome) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONE[nome] || ""}</svg>`;
+
+// ---------------------------------------------------------------- aspetto (chiaro/scuro, testo grande)
+const scuroTelefono = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+function leggi(chiave, base) { try { return localStorage.getItem(chiave) || base; } catch { return base; } }
+function applicaAspetto() {
+  const tema = leggi("tema", "auto");
+  const r = document.documentElement;
+  r.classList.toggle("scuro", tema === "scuro" || (tema === "auto" && !!scuroTelefono?.matches));
+  r.classList.toggle("grande", leggi("testo", "normale") === "grande");
+}
+scuroTelefono?.addEventListener?.("change", applicaAspetto);
+applicaAspetto();
 
 // Il codice si può scrivere minuscolo, con o senza trattino.
 // Nuovi codici: FIDO-482. Vecchi: K7M4-Q2XP. Senza trattino si provano entrambe le forme.
@@ -161,7 +196,7 @@ function cardInstalla() {
   try { if (sessionStorage.getItem("installa-nascosta") === "1") return ""; } catch { /* niente */ }
   return `<div class="card installa" id="card-installa">
     <button class="chiudi" id="x-installa" aria-label="${tr("Nascondi", "Hide")}">×</button>
-    <strong>📲 ${tr("Installa la Galleria", "Install the Gallery")}</strong>
+    <strong>${ic("telefono")} ${tr("Installa la Galleria", "Install the Gallery")}</strong>
     <div id="corpo-installa">${corpoInstalla()}</div></div>`;
 }
 
@@ -377,7 +412,7 @@ function layout(contenuto, indietro) {
         : `<img class="logo-s" src="logo.png" alt="">`}
       <div class="top-tit"><strong>${esc(NOME_CLINICA)}</strong><span>${sotto}</span></div>
       ${pulsanteLingua()}
-      <button class="btn piccolo" id="b-account" title="${tr("Cambia password", "Change password")}" aria-label="${tr("Cambia password", "Change password")}">🔑</button>
+      <button class="btn piccolo btn-account" id="b-account" title="Account" aria-label="Account">${ic("persona")}</button>
       <button class="btn piccolo" id="b-esci">${tr("Esci", "Log out")}</button>
     </div>
     ${stato.responsabile && !indietro ? `<nav class="schede"><div class="schede-in">
@@ -505,9 +540,20 @@ function dialogPassword() {
     : `${tr("codice", "code")} <span class="codice">${esc(stato.cliente?.codice || "")}</span>`;
   const cliente = stato.ruolo === "cliente";
   const d = apriDialog(`
-    <div class="d-testa"><h3>🔑 ${cliente ? tr("Il mio account", "My account") : tr("Cambia password", "Change password")}</h3><button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
-    <p class="tenue piccolo-t" style="margin:-.4rem 0 1rem">Account: ${chi}</p>
-    ${cliente ? `<form id="f-codice" class="blocco-account">
+    <div class="d-testa"><h3>${tr("Il mio account", "My account")}</h3><button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
+    <p class="tenue piccolo-t" style="margin:-.4rem 0 1rem">${chi}</p>
+    <h4 style="margin:0 0 .2rem">${tr("Sfondo", "Background")}</h4>
+    <div class="scelte" id="sc-tema">
+      <button type="button" data-v="chiaro">${ic("sole")} ${tr("Chiaro", "Light")}</button>
+      <button type="button" data-v="scuro">${ic("luna")} ${tr("Scuro", "Dark")}</button>
+      <button type="button" data-v="auto">${ic("auto")} ${tr("Come il telefono", "Like phone")}</button>
+    </div>
+    <h4 style="margin:0 0 .2rem">${tr("Grandezza del testo", "Text size")}</h4>
+    <div class="scelte due-sc" id="sc-testo">
+      <button type="button" data-v="normale">${tr("Normale", "Normal")}</button>
+      <button type="button" data-v="grande" style="font-size:1.2em">${tr("Grande", "Large")}</button>
+    </div>
+    ${cliente ? `<form id="f-codice" class="sezione-account">
       <h4>${tr("Nome utente", "Username")}</h4>
       <label>${tr("Nuovo nome utente", "New username")}<input id="c-nuovo" class="campo-codice" value="${esc(stato.cliente?.codice || "")}"
         autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="30" required></label>
@@ -516,7 +562,8 @@ function dialogPassword() {
       <p class="msg" id="msg-codice"></p>
       <div class="d-azioni"><button class="btn primario">${tr("Salva nome utente", "Save username")}</button></div>
     </form>
-    <h4 style="margin:1.2rem 0 .6rem">Password</h4>` : ""}
+` : ""}
+    <details class="sezione-account"><summary>${tr("Cambia password", "Change password")}</summary>
     <form id="f-password">
       <input type="text" autocomplete="username" value="${esc(stato.utente.email)}" style="display:none">
       <label>${tr("Password attuale", "Current password")}<input id="p-attuale" type="password" autocomplete="current-password" required></label>
@@ -528,7 +575,19 @@ function dialogPassword() {
       <p class="msg" id="msg-password"></p>
       <div class="d-azioni"><button type="button" class="btn" data-chiudi>${tr("Annulla", "Cancel")}</button>
         <button class="btn primario">${tr("Salva", "Save")}</button></div>
-    </form>`);
+    </form></details>`);
+  // Aspetto: si applica subito e resta salvato su questo telefono
+  const scelte = (id, chiave, base) => {
+    const box = $(`#${id}`, d);
+    const segna = () => $$("button", box).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === leggi(chiave, base))));
+    $$("button", box).forEach((b) => (b.onclick = () => {
+      try { localStorage.setItem(chiave, b.dataset.v); } catch { /* niente */ }
+      applicaAspetto(); segna();
+    }));
+    segna();
+  };
+  scelte("sc-tema", "tema", "auto");
+  scelte("sc-testo", "testo", "normale");
   $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
   const fc = $("#f-codice", d);
   if (fc) fc.onsubmit = async (e) => {
@@ -733,9 +792,9 @@ function selettoreFoto(p, titolo = tr("Foto e video", "Photos and videos")) {
   return `<div class="scegli-foto">
     <span class="etichetta">${esc(titolo)}</span>
     <div class="due-btn tre">
-      <label class="btn" for="${p}-camera">📷 ${tr("Foto", "Photo")}</label>
-      <label class="btn" for="${p}-video">🎥 Video</label>
-      <label class="btn" for="${p}-galleria">🖼️ ${tr("Galleria", "Gallery")}</label>
+      <label class="btn" for="${p}-camera">${ic("camera")} ${tr("Foto", "Photo")}</label>
+      <label class="btn" for="${p}-video">${ic("video")} Video</label>
+      <label class="btn" for="${p}-galleria">${ic("immagine")} ${tr("Galleria", "Gallery")}</label>
     </div>
     <input id="${p}-camera" type="file" accept="image/*" capture="environment">
     <input id="${p}-video" type="file" accept="video/*" capture="environment">
@@ -861,7 +920,7 @@ async function router() {
 
 // ---------------------------------------------------------------- pagine
 function paginaConfig() {
-  app.innerHTML = `<main class="login"><div class="logo">🛠️</div><h1>Quasi pronto</h1>
+  app.innerHTML = `<main class="login"><div class="logo">${ic("attrezzi")}</div><h1>Quasi pronto</h1>
     <div class="card" style="margin-top:1.5rem">
       <p>Il sito non è ancora collegato al database.</p>
       <p class="tenue">Apri <span class="codice">config.js</span> e inserisci l'indirizzo del progetto Supabase e la chiave anon (le trovi in Project Settings → API).</p>
@@ -894,7 +953,7 @@ function paginaLogin() {
             </label>`}
         <label>Password
           <span class="campo-pass"><input id="i-pass" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required>
-          <button type="button" class="mostra-pass" id="b-occhio" aria-label="${t("Mostra la password", "Show password")}">👁</button></span>
+          <button type="button" class="mostra-pass" id="b-occhio" aria-label="${t("Mostra la password", "Show password")}">${ic("occhio")}</button></span>
         </label>
         <button class="btn primario pieno grande" type="submit">${t("Entra", "Log in")}</button>
         <p class="msg" id="msg" role="alert">${esc(msgPrima)}</p>
@@ -1013,10 +1072,10 @@ async function paginaClienti() {
     }
     const totale = [...perAnimale.values()].reduce((t, g) => t + g.quante, 0);
     $("#da-vedere").innerHTML = totale ? `<div class="card da-vedere">
-      <div class="riga-titolo" style="margin-bottom:.6rem"><h3>📷 Da vedere</h3><span class="conta">${totale}</span></div>
+      <div class="riga-titolo" style="margin-bottom:.6rem"><h3>${ic("camera")} Da vedere</h3><span class="conta">${totale}</span></div>
       <ul class="lista">${[...perAnimale.entries()].map(([aid, g]) => `
         <li><a class="voce" href="#/animale/${aid}">
-          <span class="ico" aria-hidden="true">${icona(g.an?.specie)}</span>
+          <span class="ico" aria-hidden="true">${iniziale(g.an?.nome)}</span>
           <span class="info"><strong>${esc(g.an?.nome || "")}</strong>
             <span>${esc(g.an?.clienti?.nome || "")} · ${g.quante} ${g.quante === 1 ? "foto nuova" : "foto nuove"} · ${quandoFa(g.ultima)}</span></span>
           <span class="freccia">›</span></a></li>`).join("")}</ul></div>`
@@ -1033,7 +1092,7 @@ async function paginaClienti() {
         .some((v) => (v || "").toLowerCase().includes(q)));
     $("#lista").innerHTML = trovati.length ? trovati.map((c) => `
       <li><a class="voce" href="#/cliente/${c.id}">
-        <span class="ico" aria-hidden="true">${c.animali.length ? icona(c.animali[0].specie) : "👤"}</span>
+        <span class="ico" aria-hidden="true">${iniziale(c.nome)}</span>
         <span class="info"><strong>${esc(c.nome)}</strong>
           <span><span class="codice">${esc(c.codice)}</span> · ${c.animali.length ? esc(c.animali.map((a) => a.nome).join(", ")) : "nessun animale"}</span></span>
         <span class="freccia">›</span></a></li>`).join("")
@@ -1110,17 +1169,17 @@ function testiCredenziali(l, { nome, sito, codice, password }) {
   return l === "en" ? {
     messaggio: `Hello ${nome}! Here are your login details for the ${NOME_CLINICA} photo gallery:\n\n` +
       `Website: ${sito}\nClient code: ${codice}\nPassword: ${password}\n\n` +
-      `After your first login you can choose your own password with the 🔑 button at the top.`,
+      `After your first login you can choose your own password with the Account button at the top.`,
     titolo: "Photo gallery", saluto: `Dear ${nome}, here are your login details:`,
     sito: "Website", codice: "Client code",
-    nota: "After your first login you can choose your own password with the 🔑 button at the top. If you lose it, your vet will give you a new one.",
+    nota: "After your first login you can choose your own password with the Account button at the top. If you lose it, your vet will give you a new one.",
   } : {
     messaggio: `Ciao ${nome}! Ecco i tuoi dati per la galleria foto di ${NOME_CLINICA}:\n\n` +
       `Sito: ${sito}\nCodice cliente: ${codice}\nPassword: ${password}\n\n` +
-      `Dopo il primo accesso puoi scegliere una password tua con il pulsante 🔑 in alto.`,
+      `Dopo il primo accesso puoi scegliere una password tua con il pulsante Account in alto.`,
     titolo: "Galleria foto", saluto: `Gentile ${nome}, ecco i suoi dati di accesso:`,
     sito: "Sito", codice: "Codice cliente",
-    nota: "Dopo il primo accesso può scegliere una password sua con il pulsante 🔑 in alto. Se la perde, il veterinario gliene darà una nuova.",
+    nota: "Dopo il primo accesso può scegliere una password sua con il pulsante Account in alto. Se la perde, il veterinario gliene darà una nuova.",
   };
 }
 
@@ -1204,9 +1263,9 @@ async function paginaCliente(id) {
     <div class="riga-titolo"><h3>Animali</h3></div>
     <ul class="lista" style="margin-bottom:1rem">${c.animali.length ? c.animali.map((a) => `
       <li><a class="voce" href="#/animale/${a.id}">
-        <span class="ico" aria-hidden="true">${icona(a.specie)}</span>
+        <span class="ico" aria-hidden="true">${iniziale(a.nome)}</span>
         <span class="info"><strong>${esc(a.nome)}</strong>
-          <span>${esc([a.specie, a.razza].filter(Boolean).join(" · ") || "—")} · ${a.foto[0]?.count ?? 0} foto${a.veterinario_id ? ` · 🩺 ${esc(nomeVet(a.veterinario_id) || "")}` : ""}</span></span>
+          <span>${esc([a.specie, a.razza].filter(Boolean).join(" · ") || "—")} · ${a.foto[0]?.count ?? 0} foto${a.veterinario_id ? ` · ${ic("stetoscopio")} ${esc(nomeVet(a.veterinario_id) || "")}` : ""}</span></span>
         <span class="freccia">›</span></a></li>`).join("")
       : `<li class="vuoto">Nessun animale. Aggiungilo qui sotto.</li>`}</ul>
     <form class="card" id="f-animale">
@@ -1297,7 +1356,7 @@ async function paginaGestione() {
     <div class="riga-titolo"><h2>Personale della clinica</h2></div>
     <ul class="lista" style="margin-bottom:1rem">${staff.map((s) => `
       <li class="voce" style="flex-wrap:wrap">
-        <span class="ico" aria-hidden="true">${s.ruolo === "responsabile" ? "⭐" : "🩺"}</span>
+        <span class="ico" aria-hidden="true">${s.ruolo === "responsabile" ? ic("stella") : ic("stetoscopio")}</span>
         <span class="info"><strong>${esc(s.nome || "—")}${s.user_id === io ? " (tu)" : ""}</strong>
           <span><span class="codice">${esc(nomeUtente(s.email))}</span> · ${s.ruolo === "responsabile" ? "Responsabile" : "Veterinario"}</span></span>
         <span class="azioni">${haNomeUtente(s.email) ? "" : `<button class="btn piccolo" data-utente="${s.user_id}">Passa a nome utente</button>`}
@@ -1499,7 +1558,7 @@ function mostraCredenzialiStaff({ nome, utente, email, password }) {
   const nu = nomeUtente(utente || email);
   const testo = `Ciao ${nome}! Ecco il tuo accesso all'area clinica della galleria foto di ${NOME_CLINICA}:\n\n` +
     `Sito: ${sito}\n(in basso tocca "Accesso personale clinica")\nNome utente: ${nu}\nPassword: ${password}\n\n` +
-    `Dopo il primo accesso puoi scegliere una password tua con il pulsante 🔑 in alto.`;
+    `Dopo il primo accesso puoi scegliere una password tua con il pulsante Account in alto.`;
   const d = apriDialog(`
     <div class="d-testa"><h3>Accesso · ${esc(nome)}</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
     <div class="credenziali">
@@ -1530,7 +1589,7 @@ async function paginaMieiAnimali() {
     <div class="riga-titolo"><h2>${tr("I tuoi animali", "Your pets")}</h2></div>
     <ul class="lista">${animali.length ? animali.map((a) => `
       <li><a class="voce" href="#/animale/${a.id}">
-        <span class="ico" aria-hidden="true">${icona(a.specie)}</span>
+        <span class="ico" aria-hidden="true">${iniziale(a.nome)}</span>
         <span class="info"><strong>${esc(a.nome)}</strong>
           <span>${a.foto[0]?.count ?? 0} ${tr("foto", (a.foto[0]?.count ?? 0) === 1 ? "photo" : "photos")}</span></span>
         <span class="freccia">›</span></a></li>`).join("")
@@ -1573,16 +1632,16 @@ async function paginaAnimale(id) {
   mostra(layout(`
     ${cardInstalla()}${clinica ? "" : cardNotifiche()}
     <div class="card testata-animale">
-      <span class="ico" aria-hidden="true">${icona(an.specie)}</span>
+      <span class="ico" aria-hidden="true">${iniziale(an.nome)}</span>
       <div><h2>${esc(an.nome)}</h2>
         <span class="tenue piccolo-t">${esc([specie(an.specie), an.razza].filter(Boolean).join(" · "))}${clinica && an.clienti ? ` · ${esc(an.clienti.nome)}` : ""}</span></div>
     </div>
     ${clinica ? schedeAnimale(id, "galleria") : ""}
     ${!clinica && an.foto_richiesta_il ? `<div class="card richiesta">
-      <strong>📷 ${tr(`La clinica ti chiede una nuova foto di ${esc(an.nome)}`, `The clinic asks for a new photo of ${esc(an.nome)}`)}</strong>
+      <strong>${ic("camera")} ${tr(`La clinica ti chiede una nuova foto di ${esc(an.nome)}`, `The clinic asks for a new photo of ${esc(an.nome)}`)}</strong>
       <p class="piccolo-t" style="margin:.3rem 0 .7rem">${tr("Scattala con la stessa luce e distanza delle altre.", "Take it with the same light and distance as the others.")}</p>
       <a class="btn primario" href="#f-foto" id="b-vai-carica">${tr("Carica la foto", "Upload the photo")}</a></div>` : ""}
-    ${!clinica && controllo ? `<div class="card controllo">📅 ${tr("Prossimo controllo in clinica", "Next check-up at the clinic")}: <strong>${fmtData(controllo)}</strong></div>` : ""}
+    ${!clinica && controllo ? `<div class="card controllo">${ic("calendario")} ${tr("Prossimo controllo in clinica", "Next check-up at the clinic")}: <strong>${fmtData(controllo)}</strong></div>` : ""}
     ${clinica ? `<div class="card"><label style="margin:0">Veterinario di riferimento
       <select id="sel-vet">${opzioniVeterinari(staff, an.veterinario_id)}</select></label>
       <p class="tenue piccolo-t" style="margin:.4rem 0 0">Riceve l'avviso quando il proprietario carica una foto. Se non c'è nessuno, l'avviso va ai responsabili.</p></div>` : ""}
@@ -1594,7 +1653,7 @@ async function paginaAnimale(id) {
             : "Il proprietario riceve una notifica e un avviso in alto nella galleria."}</p></div>
         ${an.foto_richiesta_il
           ? `<button class="btn piccolo" id="b-annulla-richiesta">Annulla richiesta</button>`
-          : `<button class="btn primario piccolo" id="b-chiedi-foto">📷 Chiedi una foto</button>`}
+          : `<button class="btn primario piccolo" id="b-chiedi-foto">${ic("camera")} Chiedi una foto</button>`}
       </div>
       <label style="margin:1rem 0 0">Prossimo controllo (facoltativo)
         <span class="riga-data"><input type="date" id="i-controllo" value="${an.prossimo_controllo || ""}" min="${oggi()}">
@@ -1607,7 +1666,7 @@ async function paginaAnimale(id) {
     <form class="card" id="f-foto">
       <h3 style="margin-bottom:.8rem">${tr("Aggiungi foto", "Add photos")}</h3>
       ${selettoreFoto("g")}
-      <p class="consiglio">📏 ${tr("Consiglio: metti una moneta o un righello accanto alla ferita, con la stessa luce e la stessa distanza ogni volta. Così il confronto tra le foto è affidabile.", "Tip: put a coin or a ruler next to the wound, with the same light and distance every time. This makes the photos easy to compare.")}</p>
+      <p class="consiglio">${ic("righello")} ${tr("Consiglio: metti una moneta o un righello accanto alla ferita, con la stessa luce e la stessa distanza ogni volta. Così il confronto tra le foto è affidabile.", "Tip: put a coin or a ruler next to the wound, with the same light and distance every time. This makes the photos easy to compare.")}</p>
       <label>${tr("Data della foto", "Photo date")}<input id="i-data" type="date" value="${oggi()}" max="${oggi()}" required></label>
       <label>${tr("Note e dettagli (facoltativo)", "Notes (optional)")}<textarea id="i-note" placeholder="${tr("Es. arrossamento ridotto, punti tolti, medicazione cambiata…", "E.g. less redness, stitches removed, dressing changed…")}"></textarea></label>
       <button class="btn primario pieno grande" id="b-carica">${tr("Carica", "Upload")}</button>
@@ -1632,17 +1691,17 @@ async function paginaAnimale(id) {
               <span class="badge ${f.autore_ruolo === "clinica" ? "clinica" : "proprietario"}">${f.autore_ruolo === "clinica" ? tr("Clinica", "Clinic") : tr("Proprietario", "Owner")}</span>
             </div>
             ${f.note ? `<p class="foto-note">${esc(f.note)}</p>` : ""}
-            ${disegnoDi[f.id] ? `<p class="tenue piccolo-t" style="margin:.4rem 0 0">✏️ ${tr("Con disegno", "With drawing")}</p>` : ""}
+            ${disegnoDi[f.id] ? `<p class="tenue piccolo-t" style="margin:.4rem 0 0">${ic("matita")} ${tr("Con disegno", "With drawing")}</p>` : ""}
             ${commenti.filter((c) => c.foto_id === f.id).map((c) => `
               <div class="commento">
-                <div class="commento-testa"><strong>🩺 ${clinica ? esc(nomeStaff(c.autore) || "Clinica") : tr("Risposta della clinica", "Reply from the clinic")}</strong>
+                <div class="commento-testa"><strong>${ic("stetoscopio")} ${clinica ? esc(nomeStaff(c.autore) || "Clinica") : tr("Risposta della clinica", "Reply from the clinic")}</strong>
                   <span>${fmtData(c.creato_il.slice(0, 10))}</span>
                   ${clinica ? `<button class="chiudi piccola" data-elimina-commento="${c.id}" aria-label="Elimina risposta">×</button>` : ""}</div>
                 <p>${esc(c.testo)}</p>
               </div>`).join("")}
             <div class="azioni" style="margin-top:.7rem">
-              ${clinica && dialogoAttivo ? `<button class="btn piccolo" data-rispondi="${i}">💬 Rispondi</button>` : ""}
-              ${puoDisegnare(f) && url[f.percorso] ? `<button class="btn piccolo" data-disegna="${i}">✏️ ${tr("Disegna", "Draw")}</button>` : ""}
+              ${clinica && dialogoAttivo ? `<button class="btn piccolo" data-rispondi="${i}">${ic("fumetto")} Rispondi</button>` : ""}
+              ${puoDisegnare(f) && url[f.percorso] ? `<button class="btn piccolo" data-disegna="${i}">${ic("matita")} ${tr("Disegna", "Draw")}</button>` : ""}
               ${mia(f) ? `<button class="btn piccolo pericolo" data-elimina="${i}">${tr("Elimina", "Delete")}</button>` : ""}
             </div>
             ${clinica && dialogoAttivo ? `<form class="form-risposta" data-form-risposta="${i}" hidden>
@@ -1828,7 +1887,7 @@ async function paginaAnimale(id) {
         ${f.note ? `<p class="foto-note">${esc(f.note)}</p>` : ""}
         ${dis || puoDisegnare(f) ? `<div class="d-azioni">
           ${dis ? `<button class="btn piccolo" id="z-mostra">${tr("Nascondi disegno", "Hide drawing")}</button>` : ""}
-          ${puoDisegnare(f) ? `<button class="btn piccolo" id="z-disegna">✏️ ${tr("Disegna", "Draw")}</button>` : ""}</div>` : ""}`, true);
+          ${puoDisegnare(f) ? `<button class="btn piccolo" id="z-disegna">${ic("matita")} ${tr("Disegna", "Draw")}</button>` : ""}</div>` : ""}`, true);
       const zm = $("#z-mostra", d);
       if (zm) zm.onclick = () => {
         const z = $("#z-disegno", d);
@@ -1881,7 +1940,7 @@ async function paginaAnimale(id) {
 async function editorDisegno(f, urlFoto, disegno, urlDisegno, fatto) {
   const COLORI = [["#e11d48", tr("Rosso", "Red")], ["#facc15", tr("Giallo", "Yellow")], ["#2563eb", tr("Blu", "Blue")], ["#ffffff", tr("Bianco", "White")]];
   const d = apriDialog(`
-    <div class="d-testa"><h3>✏️ ${tr("Disegna sulla foto", "Draw on the photo")}</h3>
+    <div class="d-testa"><h3>${ic("matita")} ${tr("Disegna sulla foto", "Draw on the photo")}</h3>
       <button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
     <p class="tenue piccolo-t" style="margin:-.4rem 0 .8rem">${tr("Usa il dito per cerchiare o indicare una zona.", "Use your finger to circle or point at an area.")}</p>
     <div class="editor-cornice"><div class="editor-box"><img id="e-foto" src="${urlFoto}" alt=""><canvas id="e-tela"></canvas></div></div>
@@ -1992,7 +2051,7 @@ async function editorDisegno(f, urlFoto, disegno, urlDisegno, fatto) {
 // ---------------------------------------------------------------- cartella chirurgica (solo personale)
 function schedeAnimale(id, attiva) {
   return `<nav class="interruttore" aria-label="Sezioni del paziente">
-    <a href="#/animale/${id}" class="${attiva === "galleria" ? "attiva" : ""}">📷 Galleria condivisa</a>
+    <a href="#/animale/${id}" class="${attiva === "galleria" ? "attiva" : ""}">${ic("camera")} Galleria condivisa</a>
     <a href="#/cartella/${id}" class="${attiva === "cartella" ? "attiva" : ""}">chirurgia</a>
   </nav>`;
 }
@@ -2007,7 +2066,7 @@ async function paginaCartella(id) {
 
   const testata = `
     <div class="card testata-animale">
-      <span class="ico" aria-hidden="true">${icona(an.specie)}</span>
+      <span class="ico" aria-hidden="true">${iniziale(an.nome)}</span>
       <div><h2>${esc(an.nome)}</h2>
         <span class="tenue piccolo-t">${esc([an.specie, an.razza].filter(Boolean).join(" · "))}${an.clienti ? ` · ${esc(an.clienti.nome)}` : ""}</span></div>
     </div>
@@ -2044,7 +2103,7 @@ async function paginaCartella(id) {
       <article class="card voce-cartella">
         <div class="foto-riga">
           <strong>${fmtData(v.data_voce)}</strong>
-          <span class="badge privata">🩺 ${esc(nomeStaff(v.autore))}</span>
+          <span class="badge privata">${ic("stetoscopio")} ${esc(nomeStaff(v.autore))}</span>
         </div>
         ${v.nota ? `<p class="foto-note">${esc(v.nota)}</p>` : ""}
         ${v.percorsi?.length ? `<div class="miniature">${v.percorsi.map((p) => url[p] && eVideo(p)
@@ -2108,7 +2167,7 @@ async function paginaCartella(id) {
   $$(".miniature img").forEach((img) => (img.onclick = () => {
     const v = voci[+img.dataset.voce];
     apriDialog(`
-      <div class="d-testa"><h3>${fmtData(v.data_voce)} · 🔒 Cartella chirurgica</h3>
+      <div class="d-testa"><h3>${fmtData(v.data_voce)} · ${ic("lucchetto")} Cartella chirurgica</h3>
         <button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
       <div class="zoom"><img src="${img.src}" alt=""></div>
       ${v.nota ? `<p class="foto-note">${esc(v.nota)}</p>` : ""}`, true);
