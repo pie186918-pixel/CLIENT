@@ -566,7 +566,6 @@ function dialogPassword() {
     <details class="sezione-account"><summary>${tr("Cambia password", "Change password")}</summary>
     <form id="f-password">
       <input type="text" autocomplete="username" value="${esc(stato.utente.email)}" style="display:none">
-      <label>${tr("Password attuale", "Current password")}<input id="p-attuale" type="password" autocomplete="current-password" required></label>
       <label>${tr("Nuova password", "New password")}<input id="p-nuova" type="password" autocomplete="new-password" minlength="8" required></label>
       <label>${tr("Ripeti la nuova password", "Repeat the new password")}<input id="p-ripeti" type="password" autocomplete="new-password" minlength="8" required></label>
       <label class="spunta-filtro"><input type="checkbox" id="p-mostra"> ${tr("Mostra le password", "Show passwords")}</label>
@@ -614,24 +613,18 @@ function dialogPassword() {
     }
   };
   $("#p-mostra", d).onchange = (e) =>
-    $$("#p-attuale, #p-nuova, #p-ripeti", d).forEach((i) => (i.type = e.target.checked ? "text" : "password"));
+    $$("#p-nuova, #p-ripeti", d).forEach((i) => (i.type = e.target.checked ? "text" : "password"));
 
   $("#f-password", d).onsubmit = async (e) => {
     e.preventDefault();
     const msg = $("#msg-password", d);
-    const attuale = $("#p-attuale", d).value;
     const nuova = $("#p-nuova", d).value;
     const uguale = tr("La nuova password è uguale a quella attuale.", "The new password is the same as the current one.");
     if (nuova.length < 8) { msg.textContent = tr("La nuova password deve avere almeno 8 caratteri.", "The new password must be at least 8 characters."); return; }
     if (nuova !== $("#p-ripeti", d).value) { msg.textContent = tr("Le due nuove password non sono uguali.", "The two new passwords don't match."); return; }
-    if (nuova === attuale) { msg.textContent = uguale; return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = tr("Salvataggio…", "Saving…"); msg.textContent = "";
     const fine = (testo) => { msg.textContent = testo; btn.disabled = false; btn.textContent = tr("Salva", "Save"); };
     const troppi = tr("Troppi tentativi. Aspetta qualche minuto e riprova.", "Too many attempts. Wait a few minutes and try again.");
-
-    // Prima si controlla la password attuale
-    const { error: e1 } = await sb.auth.signInWithPassword({ email: stato.utente.email, password: attuale });
-    if (e1) return fine(e1.status === 429 ? troppi : tr("La password attuale non è corretta.", "The current password is not correct."));
 
     const { error } = await sb.auth.updateUser({ password: nuova });
     if (error) {
