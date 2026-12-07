@@ -1752,8 +1752,8 @@ async function paginaAnimale(id) {
     toast(data ? `Prossimo controllo: ${fmtData(data)}` : "Data del controllo tolta");
     paginaAnimale(id);
   };
-  const ic = $("#i-controllo");
-  if (ic) ic.onchange = () => salvaControllo(ic.value);
+  const inpControllo = $("#i-controllo");
+  if (inpControllo) inpControllo.onchange = () => salvaControllo(inpControllo.value);
   const btc = $("#b-togli-controllo");
   if (btc) btc.onclick = () => salvaControllo(null);
 
