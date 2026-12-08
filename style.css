@@ -174,6 +174,7 @@ body:has(.login) { background: linear-gradient(var(--cielo) 0 220px, var(--bg) 2
 .nota-video { margin: .5rem 0 0; }
 .ant video { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid var(--bordo); display: block; background: #000; }
 .icona-video { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff; font-size: 1.2rem; text-shadow: 0 1px 4px #000; pointer-events: none; }
+.foto-video { position: relative; }
 .foto-video video { display: block; width: 100%; max-height: 460px; background: #000; }
 .miniature video { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 1px solid var(--bordo); background: #000; }
 .due-btn label.btn { margin: 0; font-weight: 600; }
@@ -330,3 +331,18 @@ dialog.largo { width: min(1000px, calc(100vw - 24px)); }
 .btn-account .ic { width: 22px; height: 22px; }
 .mostra-pass { color: var(--tenue); }
 .login .logo .ic { width: 3rem; height: 3rem; color: var(--primario); }
+
+/* ---------- Data e ora sulla foto ---------- */
+.timbro {
+  position: absolute; left: .5rem; top: .5rem; z-index: 1;
+  padding: .15rem .5rem; border-radius: 6px;
+  background: rgba(0,0,0,.55); color: #fff;
+  font-size: .8rem; font-weight: 600; letter-spacing: .01em;
+  font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.confronto .timbro { left: .4rem; top: .4rem; font-size: .75rem; }
+
+/* ---------- Ferie e sostituto ---------- */
+.card.ferie { border-left: 4px solid var(--primario); }
+.card.ferie .riga-strumento + .riga-strumento { margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--bordo); }
+.in-ferie { display: block; color: var(--primario); font-size: .85rem; font-weight: 600; margin-top: .15rem; }

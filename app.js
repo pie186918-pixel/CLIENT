@@ -78,6 +78,21 @@ function collegaLingua() {
 
 const fmtData = (s) => new Date(s + "T12:00:00")
   .toLocaleDateString(L() === "en" ? "en-GB" : "it-IT", { day: "numeric", month: "long", year: "numeric" });
+// Data e ora corte per il timbro sulle foto: "8 dic 2026 · 10:53"
+const fmtBreve = (s) => new Date(s + "T12:00:00")
+  .toLocaleDateString(L() === "en" ? "en-GB" : "it-IT", { day: "numeric", month: "short", year: "numeric" });
+const fmtOra = (iso) => new Date(iso)
+  .toLocaleTimeString(L() === "en" ? "en-GB" : "it-IT", { hour: "2-digit", minute: "2-digit" });
+const timbro = (f) => `<span class="timbro" aria-hidden="true">${fmtBreve(f.data_foto)}${f.scattata_il ? " · " + fmtOra(f.scattata_il) : ""}</span>`;
+const dataLocale = (d) => {
+  const x = new Date(d);
+  x.setMinutes(x.getMinutes() - x.getTimezoneOffset());
+  return x.toISOString().slice(0, 10);
+};
+// Ferie (aggiornamento 10): un veterinario è in ferie se ha un sostituto e la data di fine non è passata
+const inFerie = (s) => !!(s?.sostituto_id && (!s.ferie_fino || s.ferie_fino >= oggi()));
+// I pazienti che seguo io: i miei e quelli di chi sto sostituendo
+const seguoIo = (vetId) => !!vetId && (vetId === stato.utente?.id || (stato.sostituisco || []).some((s) => s.user_id === vetId));
 const giorniTra = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
 // Iniziale del nome nel cerchio azzurro (al posto delle emoji degli animali)
 const iniziale = (nome) => esc((String(nome || "").trim().match(/\p{L}|\d/u) || ["?"])[0].toUpperCase());
@@ -392,13 +407,90 @@ async function avvisa(fotoId, quante) {
 let cacheStaff = null;
 async function elencoStaff() {
   if (cacheStaff) return cacheStaff;
-  const { data } = await sb.from("staff").select("user_id, nome").order("nome");
+  let { data, error } = await sb.from("staff").select("user_id, nome, sostituto_id, ferie_fino").order("nome");
+  if (error) ({ data } = await sb.from("staff").select("user_id, nome").order("nome"));
   cacheStaff = data || [];
   return cacheStaff;
 }
 function opzioniVeterinari(staff, scelto) {
   return `<option value="">— Nessuno —</option>` + staff.map((s) =>
     `<option value="${s.user_id}" ${s.user_id === scelto ? "selected" : ""}>${esc(s.nome || "Senza nome")}${s.user_id === stato.utente.id ? " (tu)" : ""}</option>`).join("");
+}
+
+// ---------------------------------------------------------------- ferie e sostituto
+const manca10 = (m) => /imposta_ferie|sostituto_id|ferie_fino|schema cache|PGRST20/i.test(m || "");
+const MSG_AGG10 = "Va eseguito supabase/aggiornamento-10-sostituto-ora.sql su Supabase.";
+const nomeDi = (staff, uid) => staff.find((x) => x.user_id === uid)?.nome || "un collega";
+
+// Avvisi in cima alla lista clienti: sono in ferie / sto sostituendo qualcuno
+function cardFerie(staff) {
+  const righe = [];
+  if (inFerie(stato.io)) {
+    righe.push(`<div class="riga-strumento"><div><strong>${ic("calendario")} Sei in ferie${stato.io.ferie_fino ? ` fino al ${fmtData(stato.io.ferie_fino)}` : ""}</strong>
+      <p class="tenue piccolo-t" style="margin:.2rem 0 0">Ti sostituisce ${esc(nomeDi(staff, stato.io.sostituto_id))}: riceve gli avvisi dei tuoi pazienti.</p></div>
+      <button class="btn piccolo" id="b-ferie-mie">Cambia</button></div>`);
+  }
+  for (const s of stato.sostituisco || []) {
+    righe.push(`<div class="riga-strumento"><div><strong>${ic("stetoscopio")} Sostituisci ${esc(s.nome || "un collega")}${s.ferie_fino ? ` fino al ${fmtData(s.ferie_fino)}` : ""}</strong>
+      <p class="tenue piccolo-t" style="margin:.2rem 0 0">Ricevi gli avvisi dei suoi pazienti e li trovi in “Solo i miei pazienti”.</p></div></div>`);
+  }
+  return righe.length ? `<div class="card ferie">${righe.join("")}</div>` : "";
+}
+
+// Imposta o toglie le ferie di un veterinario (sé stessi, o chiunque per il responsabile)
+async function dialogFerie(vet, dopo = () => router()) {
+  cacheStaff = null;
+  const staff = await elencoStaff();
+  const s = staff.find((x) => x.user_id === vet) || {};
+  if (!("sostituto_id" in s)) { toast(MSG_AGG10, true); return; }
+  const io = vet === stato.utente.id;
+  const attive = inFerie(s);
+  const colleghi = staff.filter((x) => x.user_id !== vet);
+  const d = apriDialog(`
+    <div class="d-testa"><h3>Ferie${io ? "" : " · " + esc(s.nome || "")}</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
+    <form id="f-ferie">
+      <p class="tenue" style="margin-top:0">Durante le ferie il sostituto riceve gli avvisi delle foto nuove dei ${io ? "tuoi" : "suoi"} pazienti
+        e può segnarle come viste. Il veterinario di riferimento dei pazienti non cambia.</p>
+      ${colleghi.length ? `
+        <label>Chi ${io ? "ti" : "lo"} sostituisce?<select id="fe-sost" required>
+          ${colleghi.map((x) => `<option value="${x.user_id}" ${x.user_id === s.sostituto_id ? "selected" : ""}>${esc(x.nome || "Senza nome")}${x.user_id === stato.utente.id ? " (tu)" : ""}</option>`).join("")}
+        </select></label>
+        <label>Ultimo giorno di ferie<input type="date" id="fe-fino" min="${oggi()}" value="${attive && s.ferie_fino ? s.ferie_fino : ""}" required></label>
+        <p class="tenue piccolo-t" style="margin:-.5rem 0 .6rem">Le ferie iniziano subito. Il giorno dopo l'ultimo gli avvisi tornano da soli al veterinario di riferimento.</p>`
+      : `<p>Non ci sono altri veterinari da scegliere come sostituto.</p>`}
+      <p class="msg" id="msg-ferie"></p>
+      <div class="d-azioni">
+        ${attive ? `<button type="button" class="btn" id="fe-fine">Ferie finite</button>` : `<button type="button" class="btn" data-chiudi>Annulla</button>`}
+        ${colleghi.length ? `<button class="btn primario">${attive ? "Salva" : "Inizia le ferie"}</button>` : ""}
+      </div>
+    </form>`);
+  const msg = $("#msg-ferie", d);
+  const salva = async (sostituto, fino, btn) => {
+    btn.disabled = true; msg.textContent = "";
+    const { error } = await sb.rpc("imposta_ferie", { vet, sostituto, fino });
+    if (error) {
+      msg.textContent = manca10(error.message) ? MSG_AGG10 : error.message;
+      btn.disabled = false;
+      return;
+    }
+    d.close();
+    cacheStaff = null;
+    if (io) {
+      const { data: st } = await sb.from("staff").select("*").eq("user_id", vet).maybeSingle();
+      if (st) stato.io = st;
+    }
+    await leggiSostituzioni();
+    toast(sostituto
+      ? `${io ? "Buone ferie! " : ""}Gli avvisi vanno a ${nomeDi(staff, sostituto)}${fino ? ` fino al ${fmtData(fino)}` : ""}`
+      : "Ferie finite: gli avvisi tornano al veterinario di riferimento");
+    dopo();
+  };
+  $("#f-ferie", d).onsubmit = (e) => {
+    e.preventDefault();
+    salva($("#fe-sost", d).value, $("#fe-fino", d).value || null, e.submitter);
+  };
+  const fine = $("#fe-fine", d);
+  if (fine) fine.onclick = () => salva(null, null, fine);
 }
 
 function layout(contenuto, indietro) {
@@ -553,6 +645,13 @@ function dialogPassword() {
       <button type="button" data-v="normale">${tr("Normale", "Normal")}</button>
       <button type="button" data-v="grande" style="font-size:1.2em">${tr("Grande", "Large")}</button>
     </div>
+    ${!cliente ? `<div class="sezione-account riga-strumento">
+      <div><h4 style="margin:0">Ferie</h4>
+        <p class="tenue piccolo-t" style="margin:.2rem 0 0">${inFerie(stato.io)
+          ? `In ferie${stato.io.ferie_fino ? ` fino al ${fmtData(stato.io.ferie_fino)}` : ""}`
+          : "Scegli chi riceve gli avvisi dei tuoi pazienti mentre sei via."}</p></div>
+      <button type="button" class="btn piccolo" id="b-ferie">${inFerie(stato.io) ? "Cambia" : "Vado in ferie"}</button>
+    </div>` : ""}
     ${cliente ? `<form id="f-codice" class="sezione-account">
       <h4>${tr("Nome utente", "Username")}</h4>
       <label>${tr("Nuovo nome utente", "New username")}<input id="c-nuovo" class="campo-codice" value="${esc(stato.cliente?.codice || "")}"
@@ -588,6 +687,8 @@ function dialogPassword() {
   scelte("sc-tema", "tema", "auto");
   scelte("sc-testo", "testo", "normale");
   $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
+  const bf = $("#b-ferie", d);
+  if (bf) bf.onclick = () => { d.close(); dialogFerie(stato.utente.id); };
   const fc = $("#f-codice", d);
   if (fc) fc.onsubmit = async (e) => {
     e.preventDefault();
@@ -765,6 +866,60 @@ async function comprimiVideo(file, avanzamento = () => {}) {
 }
 
 // Foto o video pronti da caricare: { blob, estensione, tipo }
+// Ora dello scatto: dai dati EXIF della foto (si leggono prima di ridimensionarla,
+// perché il ridimensionamento li cancella); altrimenti dalla data del file.
+async function oraScatto(file) {
+  try {
+    if (file.type === "image/jpeg" || /\.jpe?g$/i.test(file.name)) {
+      const t = leggiDataExif(new DataView(await file.slice(0, 256 * 1024).arrayBuffer()));
+      if (t && !isNaN(t)) return t;
+    }
+  } catch { /* niente: si usa la data del file */ }
+  return file.lastModified ? new Date(file.lastModified) : null;
+}
+
+function leggiDataExif(v) {
+  if (v.getUint16(0) !== 0xffd8) return null;
+  let p = 2;
+  while (p + 10 < v.byteLength) {
+    const marcatore = v.getUint16(p);
+    if ((marcatore & 0xff00) !== 0xff00) return null;
+    const lung = v.getUint16(p + 2);
+    if (marcatore === 0xffe1 && v.getUint32(p + 4) === 0x45786966) { // "Exif"
+      const t = p + 10;
+      const le = v.getUint16(t) === 0x4949;
+      const u16 = (o) => v.getUint16(t + o, le);
+      const u32 = (o) => v.getUint32(t + o, le);
+      const cerca = (ifd, tag) => {
+        const n = u16(ifd);
+        for (let i = 0; i < n; i++) if (u16(ifd + 2 + i * 12) === tag) return ifd + 2 + i * 12;
+        return null;
+      };
+      const testo = (e) => {
+        const n = u32(e + 4);
+        const o = n > 4 ? u32(e + 8) : e + 8;
+        let r = "";
+        for (let i = 0; i < Math.min(n, 19); i++) r += String.fromCharCode(v.getUint8(t + o + i));
+        return r;
+      };
+      const ifd0 = u32(4);
+      const exif = cerca(ifd0, 0x8769);
+      const e = (exif && cerca(u32(exif + 8), 0x9003)) || cerca(ifd0, 0x0132); // DateTimeOriginal, poi DateTime
+      const m = e && testo(e).match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);
+      return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null;
+    }
+    p += 2 + lung;
+  }
+  return null;
+}
+
+// L'ora si mostra solo se lo scatto è del giorno scelto come "data della foto"
+async function scattataIl(file, data) {
+  const t = await oraScatto(file);
+  if (t && dataLocale(t) === data) return t.toISOString();
+  return data === oggi() ? new Date().toISOString() : null;
+}
+
 async function preparaFile(file, avanzamento) {
   if (file.type.startsWith("video/")) {
     const blob = await comprimiVideo(file, avanzamento);
@@ -833,7 +988,7 @@ async function avvio() {
   if (session) await caricaRuolo(session.user);
   sb.auth.onAuthStateChange((evento) => {
     if (evento === "SIGNED_OUT") {
-      Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "", responsabile: false });
+      Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "", responsabile: false, io: null, sostituisco: [] });
       router();
     }
   });
@@ -844,8 +999,9 @@ async function avvio() {
 async function caricaRuolo(user) {
   const { data: st } = await sb.from("staff").select("*").eq("user_id", user.id).maybeSingle();
   if (st) {
-    Object.assign(stato, { utente: user, ruolo: "clinica", nome: st.nome, responsabile: st.ruolo === "responsabile" });
+    Object.assign(stato, { utente: user, ruolo: "clinica", nome: st.nome, responsabile: st.ruolo === "responsabile", io: st });
     cacheStaff = null;
+    await leggiSostituzioni();
     sincronizzaIscrizione();
     return true;
   }
@@ -859,6 +1015,16 @@ async function caricaRuolo(user) {
   stato.msgLogin = tr("Questo account non è collegato a nessun cliente.", "This account is not linked to any client.");
   await sb.auth.signOut();
   return false;
+}
+
+// Chi sto sostituendo in questo momento (se l'aggiornamento 10 non c'è, nessuno)
+async function leggiSostituzioni() {
+  stato.sostituisco = [];
+  try {
+    const { data, error } = await sb.from("staff")
+      .select("user_id, nome, sostituto_id, ferie_fino").eq("sostituto_id", stato.utente.id);
+    if (!error) stato.sostituisco = (data || []).filter(inFerie);
+  } catch { /* niente */ }
 }
 
 // ---------------------------------------------------------------- informativa privacy
@@ -1039,26 +1205,27 @@ function quandoFa(iso) {
 }
 
 async function paginaClienti() {
-  const [{ data: clienti, error }, nuove] = await Promise.all([
+  const [{ data: clienti, error }, nuove, staff] = await Promise.all([
     sb.from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie, veterinario_id)").order("nome"),
     fotoDaVedere(),
+    elencoStaff(),
   ]);
   if (error) throw error;
 
   mostra(layout(`
-    ${cardInstalla()}${cardNotifiche()}
+    ${cardInstalla()}${cardNotifiche()}${cardFerie(staff)}
     <div id="da-vedere"></div>
     <div class="riga-titolo"><h2>Clienti</h2>
       <button class="btn primario" id="b-nuovo">+ Nuovo cliente</button></div>
     <input id="cerca" class="cerca" type="search" placeholder="Cerca cliente, animale o codice…" aria-label="Cerca">
-    <label class="spunta-filtro"><input type="checkbox" id="solo-miei"> Solo i miei pazienti</label>
+    <label class="spunta-filtro"><input type="checkbox" id="solo-miei"> Solo i miei pazienti${stato.sostituisco?.length ? " (e di chi sostituisco)" : ""}</label>
     <ul class="lista" id="lista"></ul>`));
 
   const disegnaDaVedere = (miei) => {
     if (!nuove) { $("#da-vedere").innerHTML = ""; return; }
     const perAnimale = new Map();
     for (const f of nuove) {
-      if (miei && f.animali?.veterinario_id !== stato.utente.id) continue;
+      if (miei && !seguoIo(f.animali?.veterinario_id)) continue;
       const g = perAnimale.get(f.animale_id) || { an: f.animali, quante: 0, ultima: f.creato_il };
       g.quante++;
       perAnimale.set(f.animale_id, g);
@@ -1080,7 +1247,7 @@ async function paginaClienti() {
     const miei = $("#solo-miei").checked;
     disegnaDaVedere(miei);
     const trovati = clienti
-      .filter((c) => !miei || c.animali.some((a) => a.veterinario_id === stato.utente.id))
+      .filter((c) => !miei || c.animali.some((a) => seguoIo(a.veterinario_id)))
       .filter((c) => !q || [c.nome, c.codice, c.telefono, ...c.animali.map((a) => a.nome)]
         .some((v) => (v || "").toLowerCase().includes(q)));
     $("#lista").innerHTML = trovati.length ? trovati.map((c) => `
@@ -1099,6 +1266,8 @@ async function paginaClienti() {
     disegna();
   };
   $("#b-nuovo").onclick = dialogNuovoCliente;
+  const bfm = $("#b-ferie-mie");
+  if (bfm) bfm.onclick = () => dialogFerie(stato.utente.id);
 }
 
 async function dialogNuovoCliente() {
@@ -1328,7 +1497,7 @@ async function paginaCliente(id) {
 // ---------------------------------------------------------------- gestione personale
 async function paginaGestione() {
   const { data: staff, error } = await sb
-    .from("staff").select("user_id, nome, email, ruolo").order("ruolo").order("nome");
+    .from("staff").select("*").order("ruolo").order("nome");
   if (error) throw error;
   const io = stato.utente.id;
 
@@ -1351,8 +1520,10 @@ async function paginaGestione() {
       <li class="voce" style="flex-wrap:wrap">
         <span class="ico" aria-hidden="true">${s.ruolo === "responsabile" ? ic("stella") : ic("stetoscopio")}</span>
         <span class="info"><strong>${esc(s.nome || "—")}${s.user_id === io ? " (tu)" : ""}</strong>
-          <span><span class="codice">${esc(nomeUtente(s.email))}</span> · ${s.ruolo === "responsabile" ? "Responsabile" : "Veterinario"}</span></span>
+          <span><span class="codice">${esc(nomeUtente(s.email))}</span> · ${s.ruolo === "responsabile" ? "Responsabile" : "Veterinario"}</span>
+          ${inFerie(s) ? `<span class="in-ferie">${ic("calendario")} In ferie${s.ferie_fino ? ` fino al ${fmtData(s.ferie_fino)}` : ""} · sostituto ${esc(nomeDi(staff, s.sostituto_id))}</span>` : ""}</span>
         <span class="azioni">${haNomeUtente(s.email) ? "" : `<button class="btn piccolo" data-utente="${s.user_id}">Passa a nome utente</button>`}
+        ${"sostituto_id" in s ? `<button class="btn piccolo" data-ferie="${s.user_id}">Ferie</button>` : ""}
         ${s.user_id === io ? "" : `
           <button class="btn piccolo" data-reset="${s.user_id}">Nuova password</button>
           <button class="btn piccolo pericolo" data-rimuovi="${s.user_id}">Rimuovi</button>`}</span>
@@ -1435,6 +1606,8 @@ async function paginaGestione() {
       }
     };
   }));
+
+  $$("[data-ferie]").forEach((b) => (b.onclick = () => dialogFerie(b.dataset.ferie, paginaGestione)));
 
   $$("[data-reset]").forEach((b) => (b.onclick = async () => {
     const s = staff.find((x) => x.user_id === b.dataset.reset);
@@ -1621,6 +1794,7 @@ async function paginaAnimale(id) {
   const puoDisegnare = (f) => dialogoAttivo && !eVideo(f.percorso) && (!disegnoDi[f.id] || clinica || disegnoDi[f.id].autore === stato.utente.id);
   const nuova = (f) => clinica && f.autore_ruolo === "proprietario" && "vista_il" in f && !f.vista_il;
   const controllo = an.prossimo_controllo && an.prossimo_controllo >= oggi() ? an.prossimo_controllo : null;
+  const vetAn = staff.find((s) => s.user_id === an.veterinario_id);
 
   mostra(layout(`
     ${cardInstalla()}${clinica ? "" : cardNotifiche()}
@@ -1637,7 +1811,8 @@ async function paginaAnimale(id) {
     ${!clinica && controllo ? `<div class="card controllo">${ic("calendario")} ${tr("Prossimo controllo in clinica", "Next check-up at the clinic")}: <strong>${fmtData(controllo)}</strong></div>` : ""}
     ${clinica ? `<div class="card"><label style="margin:0">Veterinario di riferimento
       <select id="sel-vet">${opzioniVeterinari(staff, an.veterinario_id)}</select></label>
-      <p class="tenue piccolo-t" style="margin:.4rem 0 0">Riceve l'avviso quando il proprietario carica una foto. Se non c'è nessuno, l'avviso va ai responsabili.</p></div>` : ""}
+      <p class="tenue piccolo-t" style="margin:.4rem 0 0">Riceve l'avviso quando il proprietario carica una foto. Se non c'è nessuno, l'avviso va ai responsabili.</p>
+      ${inFerie(vetAn) ? `<p class="in-ferie" style="margin:.5rem 0 0">${ic("calendario")} In ferie${vetAn.ferie_fino ? ` fino al ${fmtData(vetAn.ferie_fino)}` : ""}: gli avvisi vanno a ${esc(nomeDi(staff, vetAn.sostituto_id))}</p>` : ""}</div>` : ""}
     ${clinica && dialogoAttivo ? `<div class="card strumenti-clinica">
       <div class="riga-strumento">
         <div><strong>Nuova foto dal proprietario</strong>
@@ -1672,9 +1847,9 @@ async function paginaAnimale(id) {
       <div class="timeline">${foto.length ? foto.map((f, i) => `
         <article class="foto-card" data-i="${i}">
           <span class="spunta" aria-hidden="true">✓</span>
-          ${url[f.percorso] && eVideo(f.percorso) ? `<div class="foto-video"><video src="${url[f.percorso]}#t=0.1" controls playsinline loop preload="metadata"></video></div>`
+          ${url[f.percorso] && eVideo(f.percorso) ? `<div class="foto-video"><video src="${url[f.percorso]}#t=0.1" controls playsinline loop preload="metadata"></video>${timbro(f)}</div>`
             : url[f.percorso] ? `<div class="foto-img"><img class="foto-base" src="${url[f.percorso]}" alt="${tr("Foto del", "Photo of")} ${fmtData(f.data_foto)}" loading="lazy">
-            ${disegnoDi[f.id] && url[disegnoDi[f.id].percorso] ? `<img class="disegno" src="${url[disegnoDi[f.id].percorso]}" alt="" aria-hidden="true">` : ""}</div>`
+            ${disegnoDi[f.id] && url[disegnoDi[f.id].percorso] ? `<img class="disegno" src="${url[disegnoDi[f.id].percorso]}" alt="" aria-hidden="true">` : ""}${timbro(f)}</div>`
             : `<p class="vuoto">${tr("Immagine non disponibile", "Image not available")}</p>`}
           <div class="foto-corpo">
             <div class="foto-riga">
@@ -1719,7 +1894,7 @@ async function paginaAnimale(id) {
   };
 
   // La clinica ha aperto la pagina: le foto nuove diventano "viste"
-  const sonoIlVet = !an.veterinario_id || an.veterinario_id === stato.utente.id;
+  const sonoIlVet = !an.veterinario_id || seguoIo(an.veterinario_id);
   if (clinica && dialogoAttivo && sonoIlVet && foto.some((f) => "vista_il" in f && !f.vista_il)) {
     sb.rpc("segna_viste", { animale: id }).then(() => {}, () => {});
   }
@@ -1811,14 +1986,20 @@ async function paginaAnimale(id) {
     for (const [n, file] of files.entries()) {
       btn.textContent = tr(`Caricamento ${n + 1} di ${files.length}…`, `Uploading ${n + 1} of ${files.length}…`);
       try {
+        const scattata_il = await scattataIl(file, data);
         const { blob, estensione, tipo } = await preparaFile(file, (x) => {
           btn.textContent = tr(`Preparo il video ${n + 1} di ${files.length}… ${Math.round(x * 100)}%`,
             `Preparing video ${n + 1} of ${files.length}… ${Math.round(x * 100)}%`);
         });
         btn.textContent = tr(`Caricamento ${n + 1} di ${files.length}…`, `Uploading ${n + 1} of ${files.length}…`);
         const percorso = await caricaFile("foto", id, { blob, estensione, tipo });
-        const { data: nuova, error: ei } = await sb.from("foto")
-          .insert({ animale_id: id, percorso, data_foto: data, note }).select("id").single();
+        let { data: nuova, error: ei } = await sb.from("foto")
+          .insert({ animale_id: id, percorso, data_foto: data, note, scattata_il }).select("id").single();
+        // Senza l'aggiornamento 10 la colonna dell'ora non c'è: si salva senza
+        if (ei && /scattata_il/.test(ei.message)) {
+          ({ data: nuova, error: ei } = await sb.from("foto")
+            .insert({ animale_id: id, percorso, data_foto: data, note }).select("id").single());
+        }
         if (ei) { await eliminaFile([percorso]); throw ei; }
         ultima = nuova.id;
         ok++;
@@ -1876,7 +2057,7 @@ async function paginaAnimale(id) {
         <div class="d-testa"><h3>${fmtData(f.data_foto)} · ${tr("giorno", "day")} ${giorniTra(primo, f.data_foto)}</h3>
           <button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
         <div class="zoom"><div class="zoom-box"><img src="${url[f.percorso]}" alt="">
-          ${dis ? `<img class="disegno" id="z-disegno" src="${dis}" alt="">` : ""}</div></div>
+          ${dis ? `<img class="disegno" id="z-disegno" src="${dis}" alt="">` : ""}${timbro(f)}</div></div>
         ${f.note ? `<p class="foto-note">${esc(f.note)}</p>` : ""}
         ${dis || puoDisegnare(f) ? `<div class="d-azioni">
           ${dis ? `<button class="btn piccolo" id="z-mostra">${tr("Nascondi disegno", "Hide drawing")}</button>` : ""}
@@ -1901,7 +2082,7 @@ async function paginaAnimale(id) {
           <button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
         <div class="confronto">
           ${[a, b].map((f) => `<figure><div class="zoom-box"><img src="${url[f.percorso]}" alt="">
-            ${disegnoDi[f.id] && url[disegnoDi[f.id].percorso] ? `<img class="disegno" src="${url[disegnoDi[f.id].percorso]}" alt="">` : ""}</div>
+            ${disegnoDi[f.id] && url[disegnoDi[f.id].percorso] ? `<img class="disegno" src="${url[disegnoDi[f.id].percorso]}" alt="">` : ""}${timbro(f)}</div>
             <figcaption><strong>${fmtData(f.data_foto)}</strong> · ${tr("giorno", "day")} ${giorniTra(primo, f.data_foto)}
             ${f.note ? `<br><span class="tenue">${esc(f.note)}</span>` : ""}</figcaption></figure>`).join("")}
         </div>`, true);
