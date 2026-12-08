@@ -166,11 +166,7 @@ function mostra(html) {
   app.innerHTML = html;
   collegaLingua();
   const esci = $("#b-esci");
-  if (esci) esci.onclick = async () => {
-    await togliIscrizione();
-    await sb.auth.signOut();
-    location.hash = "";
-  };
+  if (esci) esci.onclick = esciOra;
   collegaInstalla();
   const bpr = $("#b-privacy");
   if (bpr) bpr.onclick = () => mostraPrivacy(false);
@@ -334,6 +330,22 @@ async function sincronizzaIscrizione() {
 }
 
 // All'uscita questo telefono smette di ricevere gli avvisi dell'account
+// Uscita: non deve mai restare bloccata. Le notifiche si tolgono con un limite di 3 secondi,
+// la sessione si chiude su questo telefono anche se Supabase non risponde o la sessione è già scaduta.
+const entro = (promessa, ms) => Promise.race([promessa, new Promise((r) => setTimeout(r, ms))]);
+async function esciOra(e) {
+  if (e?.currentTarget) { e.currentTarget.disabled = true; e.currentTarget.textContent = tr("Esco…", "Logging out…"); }
+  await entro(togliIscrizione(), 3000).catch(() => {});
+  await entro(sb.auth.signOut({ scope: "local" }), 3000).catch(() => {});
+  // Se la libreria non ha cancellato la sessione, la si toglie a mano
+  try {
+    for (const k of Object.keys(localStorage)) if (/^sb-.*-auth-token/.test(k)) localStorage.removeItem(k);
+  } catch { /* niente */ }
+  Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "", responsabile: false, io: null, sostituisco: [] });
+  if (location.hash && location.hash !== "#/") history.replaceState(null, "", location.pathname + location.search);
+  router();
+}
+
 async function togliIscrizione() {
   if (!pushSupportato()) return;
   try {
