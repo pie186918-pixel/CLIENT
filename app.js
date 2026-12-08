@@ -1060,7 +1060,8 @@ async function avvio() {
   const { data: { session } } = await sb.auth.getSession();
   if (session) await caricaRuolo(session.user);
   sb.auth.onAuthStateChange((evento) => {
-    if (evento === "SIGNED_OUT") {
+    // Se si è già usciti con Esci, la pagina di accesso è già aperta: non si ridisegna
+    if (evento === "SIGNED_OUT" && stato.utente) {
       Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "", responsabile: false, io: null, sostituisco: [] });
       router();
     }
