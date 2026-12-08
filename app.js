@@ -445,7 +445,8 @@ async function dialogFerie(vet, dopo = () => router()) {
   if (!("sostituto_id" in s)) { toast(MSG_AGG10, true); return; }
   const io = vet === stato.utente.id;
   const attive = inFerie(s);
-  const colleghi = staff.filter((x) => x.user_id !== vet);
+  // Chi è in ferie non può fare da sostituto
+  const colleghi = staff.filter((x) => x.user_id !== vet && !inFerie(x));
   const d = apriDialog(`
     <div class="d-testa"><h3>Ferie${io ? "" : " · " + esc(s.nome || "")}</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
     <form id="f-ferie">
@@ -457,7 +458,7 @@ async function dialogFerie(vet, dopo = () => router()) {
         </select></label>
         <label>Ultimo giorno di ferie<input type="date" id="fe-fino" min="${oggi()}" value="${attive && s.ferie_fino ? s.ferie_fino : ""}" required></label>
         <p class="tenue piccolo-t" style="margin:-.5rem 0 .6rem">Le ferie iniziano subito. Il giorno dopo l'ultimo gli avvisi tornano da soli al veterinario di riferimento.</p>`
-      : `<p>Non ci sono altri veterinari da scegliere come sostituto.</p>`}
+      : `<p>Non ci sono altri veterinari disponibili come sostituto: gli altri sono in ferie.</p>`}
       <p class="msg" id="msg-ferie"></p>
       <div class="d-azioni">
         ${attive ? `<button type="button" class="btn" id="fe-fine">Ferie finite</button>` : `<button type="button" class="btn" data-chiudi>Annulla</button>`}

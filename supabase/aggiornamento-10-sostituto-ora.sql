@@ -34,6 +34,11 @@ begin
   if not exists (select 1 from public.staff where user_id = sostituto) then
     raise exception 'Sostituto non trovato';
   end if;
+  -- Chi è in ferie non può fare da sostituto
+  if exists (select 1 from public.staff where user_id = sostituto and sostituto_id is not null
+               and (ferie_fino is null or ferie_fino >= current_date)) then
+    raise exception 'Questo veterinario è in ferie: scegline un altro';
+  end if;
   if fino is not null and fino < current_date then
     raise exception 'La data di fine ferie è già passata';
   end if;
