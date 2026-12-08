@@ -330,20 +330,27 @@ async function sincronizzaIscrizione() {
 }
 
 // All'uscita questo telefono smette di ricevere gli avvisi dell'account
-// Uscita: non deve mai restare bloccata. Le notifiche si tolgono con un limite di 3 secondi,
-// la sessione si chiude su questo telefono anche se Supabase non risponde o la sessione è già scaduta.
+// Uscita: immediata. Si esce subito da questo telefono; la pulizia (togliere l'iscrizione alle
+// notifiche e chiudere la sessione su Supabase) continua in sottofondo, con un limite di tempo.
 const entro = (promessa, ms) => Promise.race([promessa, new Promise((r) => setTimeout(r, ms))]);
-async function esciOra(e) {
-  if (e?.currentTarget) { e.currentTarget.disabled = true; e.currentTarget.textContent = tr("Esco…", "Logging out…"); }
-  await entro(togliIscrizione(), 3000).catch(() => {});
-  await entro(sb.auth.signOut({ scope: "local" }), 3000).catch(() => {});
-  // Se la libreria non ha cancellato la sessione, la si toglie a mano
+const togliAccessoSalvato = () => {
   try {
     for (const k of Object.keys(localStorage)) if (/^sb-.*-auth-token/.test(k)) localStorage.removeItem(k);
   } catch { /* niente */ }
+};
+function esciOra() {
+  const uscito = stato.utente?.id;
+  togliAccessoSalvato(); // se si ricarica la pagina, si riparte dall'accesso
   Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "", responsabile: false, io: null, sostituisco: [] });
   if (location.hash && location.hash !== "#/") history.replaceState(null, "", location.pathname + location.search);
   router();
+  (async () => {
+    await entro(togliIscrizione(), 5000).catch(() => {});
+    // Se nel frattempo qualcuno è rientrato, non si tocca la nuova sessione
+    if (stato.utente && stato.utente.id !== uscito) return;
+    await entro(sb.auth.signOut({ scope: "local" }), 5000).catch(() => {});
+    if (!stato.utente) togliAccessoSalvato();
+  })();
 }
 
 async function togliIscrizione() {
