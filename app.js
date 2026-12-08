@@ -627,6 +627,25 @@ async function eliminaFile(percorsi, bucket = BUCKET) {
   }
 }
 
+// Elimina un cliente con tutto: dati, foto, video, disegni e cartella chirurgica,
+// anche i file su Backblaze (quelli li toglie il sito dopo l'eliminazione: prima si annotano i percorsi)
+async function eliminaCliente(clienteId) {
+  const { data: anim } = await sb.from("animali").select("id").eq("cliente_id", clienteId);
+  const ids = (anim || []).map((a) => a.id);
+  let suB2 = [];
+  if (ids.length) {
+    const { data: ff } = await sb.from("foto").select("id, percorso").in("animale_id", ids);
+    const { data: vv } = await sb.from("cartella_privata").select("percorsi").in("animale_id", ids);
+    const fotoIds = (ff || []).map((f) => f.id);
+    const { data: dd } = fotoIds.length
+      ? await sb.from("disegni").select("percorso").in("foto_id", fotoIds) : { data: [] };
+    suB2 = [...(ff || []).map((f) => f.percorso), ...(dd || []).map((d) => d.percorso),
+      ...(vv || []).flatMap((v) => v.percorsi || [])].filter(eB2);
+  }
+  await chiamaFunzione({ azione: "elimina", cliente_id: clienteId });
+  if (suB2.length) await eliminaFile(suB2);
+}
+
 async function comprimi(file, max = 2400, qualita = 0.88) {
   let img;
   try {
@@ -1526,17 +1545,7 @@ async function paginaCliente(id) {
     if (!confirm(`Eliminare ${c.nome}, tutti i suoi animali e tutte le foto?\n\nNon si può annullare.`)) return;
     e.target.disabled = true;
     try {
-      // I file su Backblaze li toglie il sito dopo l'eliminazione: prima si annotano i percorsi
-      const { data: anim } = await sb.from("animali").select("id").eq("cliente_id", c.id);
-      const ids = (anim || []).map((a) => a.id);
-      let suB2 = [];
-      if (ids.length) {
-        const { data: ff } = await sb.from("foto").select("percorso").in("animale_id", ids);
-        const { data: vv } = await sb.from("cartella_privata").select("percorsi").in("animale_id", ids);
-        suB2 = [...(ff || []).map((f) => f.percorso), ...(vv || []).flatMap((v) => v.percorsi || [])].filter(eB2);
-      }
-      await chiamaFunzione({ azione: "elimina", cliente_id: c.id });
-      if (suB2.length) await eliminaFile(suB2);
+      await eliminaCliente(c.id);
       location.hash = "#/";
     } catch (err) { toast(err.message, true); e.target.disabled = false; }
   };
@@ -1763,8 +1772,9 @@ async function sezioneStatistiche(corpo) {
 async function sezioneInattivi(corpo) {
   corpo.innerHTML = `
     <label class="riga-lingua" style="margin-top:0">Nessuna attività da
-      <select id="in-giorni"><option value="90">3 mesi</option><option value="180" selected>6 mesi</option><option value="365">1 anno</option></select></label>
-    <p class="tenue piccolo-t" style="margin:.2rem 0 .8rem">Attività = ultimo accesso o ultima foto caricata.</p>
+      <select id="in-giorni"><option value="90">3 mesi</option><option value="180">6 mesi</option><option value="365" selected>1 anno</option></select></label>
+    <p class="tenue piccolo-t" style="margin:.2rem 0 .8rem">Attività = ultimo accesso o ultima foto caricata.
+      L'informativa dice ai clienti che i dati si tengono <b>12 mesi</b> dall'ultima attività: quelli più vecchi vanno eliminati.</p>
     <ul class="lista" id="in-lista"></ul>`;
   const carica = async () => {
     const lista = $("#in-lista", corpo);
@@ -1785,7 +1795,7 @@ async function sezioneInattivi(corpo) {
       if (!confirm(`Eliminare ${c.nome}, i suoi animali e tutte le foto?\n\nNon si può annullare.`)) return;
       b.disabled = true;
       try {
-        await chiamaFunzione({ azione: "elimina", cliente_id: c.id });
+        await eliminaCliente(c.id);
         toast(`${c.nome} eliminato`);
         carica().catch((err) => toast(err.message, true));
       } catch (err) { toast(err.message, true); b.disabled = false; }

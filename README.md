@@ -66,7 +66,7 @@ e conviene tenere il progetto Supabase in una regione europea.
 - `supabase/aggiornamento-6-dialogo.sql`: foto **Da vedere** per la clinica, **Chiedi una foto**, risposte della clinica sotto le foto,
   **prossimo controllo** e **disegni** sulle foto. Vanno ridistribuite le funzioni `notifiche` e `gestione-clienti`.
 - `supabase/aggiornamento-7-privacy.sql`: informativa privacy letta dal cliente e "Da vedere" segnato solo dal veterinario di riferimento.
-- `privacy.js`: testo dell'informativa (BOZZA: la clinica completa le parti tra [parentesi quadre]).
+- `privacy.js`: testo dell'informativa (dati tenuti 12 mesi dall'ultima attività: il responsabile elimina i più vecchi da Gestione → Clienti inattivi).
 - La libreria Supabase è fissata alla versione 2.120.0 in `app.js`.
 - `supabase/aggiornamento-8-video.sql`: video brevi. Il sito li comprime prima di caricarli (primi 5 secondi, 640 px, senza audio, circa 0,1-0,4 MB).
 - `supabase/aggiornamento-9-permessi.sql`: il responsabile elimina tutti i clienti; un veterinario solo quelli con animali tutti suoi. Rimuovendo un veterinario si sceglie a chi passare i suoi pazienti.
