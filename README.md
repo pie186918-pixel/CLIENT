@@ -83,3 +83,5 @@ e conviene tenere il progetto Supabase in una regione europea.
 - `supabase/aggiornamento-11-urgenti-registro-statistiche.sql`: **pazienti urgenti** (pulsante nella pagina del paziente, riquadro in cima alla lista),
   e in Gestione (solo responsabile) **Statistiche**, **Clienti inattivi** e **Registro attività**.
   Il registro lo scrivono il database (pazienti, foto, chirurgia, risposte, ferie) e la funzione `gestione-clienti-` (clienti e personale): va ridistribuita.
+- `supabase/aggiornamento-12-segnala-problema.sql`: **Segnala un problema** (Account): finisce nel Registro attività con il tipo di telefono.
+  I clienti, dopo "Ho letto" della privacy, vedono una pagina rossa su quando chiamare subito il veterinario (rileggibile da Account).

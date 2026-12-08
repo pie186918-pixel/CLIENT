@@ -687,6 +687,15 @@ function dialogPassword() {
       <button type="button" data-v="normale">${tr("Normale", "Normal")}</button>
       <button type="button" data-v="grande" style="font-size:1.2em">${tr("Grande", "Large")}</button>
     </div>
+    ${cliente ? `<div class="sezione-account riga-strumento">
+      <div><h4 style="margin:0;color:var(--pericolo)">${ic("allerta")} ${tr("Quando chiamare il veterinario", "When to call the vet")}</h4></div>
+      <button type="button" class="btn piccolo" id="b-urgenze">${tr("Leggi", "Read")}</button>
+    </div>` : ""}
+    <div class="sezione-account riga-strumento">
+      <div><h4 style="margin:0">${tr("Qualcosa non funziona?", "Something not working?")}</h4>
+        <p class="tenue piccolo-t" style="margin:.2rem 0 0">${tr("Raccontalo in due righe: arriva a chi gestisce la galleria.", "Tell us in a couple of lines: it reaches the people who run the gallery.")}</p></div>
+      <button type="button" class="btn piccolo" id="b-problema">${tr("Segnala", "Report")}</button>
+    </div>
     ${!cliente ? `<div class="sezione-account riga-strumento">
       <div><h4 style="margin:0">Ferie</h4>
         <p class="tenue piccolo-t" style="margin:.2rem 0 0">${inFerie(stato.io)
@@ -731,6 +740,9 @@ function dialogPassword() {
   $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
   const bf = $("#b-ferie", d);
   if (bf) bf.onclick = () => { d.close(); dialogFerie(stato.utente.id); };
+  const bur = $("#b-urgenze", d);
+  if (bur) bur.onclick = () => { d.close(); mostraAvvisoUrgenze(); };
+  $("#b-problema", d).onclick = () => { d.close(); dialogProblema(); };
   const fc = $("#f-codice", d);
   if (fc) fc.onsubmit = async (e) => {
     e.preventDefault();
@@ -1101,6 +1113,7 @@ function mostraPrivacy(obbligatoria = false) {
     $("#b-ho-letto", d).addEventListener("click", async () => {
       try { localStorage.setItem(`privacy-${stato.utente.id}`, "1"); } catch { /* niente */ }
       d.close(); // si chiude subito; il salvataggio nel database avviene dopo
+      setTimeout(() => mostraAvvisoUrgenze(true), 250);
       try {
         const { error } = await sb.rpc("accetta_privacy");
         if (!error && stato.cliente) stato.cliente.privacy_il = new Date().toISOString();
@@ -1110,9 +1123,95 @@ function mostraPrivacy(obbligatoria = false) {
   $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
 }
 
+// ---------------------------------------------------------------- avviso urgenze (clienti)
+// Si vede subito dopo "Ho letto" della privacy; chi l'aveva già letta lo vede una volta al prossimo accesso.
+// Si può rileggere da Account → "Quando chiamare il veterinario".
+const chiaveUrgenze = () => `urgenze-${stato.utente?.id}`;
+function urgenzeViste() {
+  try { return localStorage.getItem(chiaveUrgenze()) === "1"; } catch { return true; }
+}
+function mostraAvvisoUrgenze(obbligatorio = false) {
+  const d = apriDialog(`
+    <div class="avviso-urgenze">
+      <div class="icona-urgenze">${ic("allerta")}</div>
+      <h2>${tr("SE IL TUO ANIMALE STA MALE, CHIAMA SUBITO IL VETERINARIO", "IF YOUR PET IS UNWELL, CALL THE VET RIGHT AWAY")}</h2>
+      <p class="forte">${tr("Le foto NON vengono guardate subito. Possono passare ore o giorni, soprattutto la sera e nel fine settimana.",
+        "Photos are NOT looked at right away. It can take hours or days, especially in the evening and at weekends.")}</p>
+      <p>${tr("Non aspettare una risposta qui e telefona se:", "Don't wait for a reply here, phone if:")}</p>
+      <ul>
+        <li>${tr("la ferita <b>sanguina</b> o si è <b>riaperta</b>", "the wound is <b>bleeding</b> or has <b>reopened</b>")}</li>
+        <li>${tr("è <b>gonfia</b>, molto rossa, calda o esce <b>pus</b> o cattivo odore", "it is <b>swollen</b>, very red, hot, or there is <b>pus</b> or a bad smell")}</li>
+        <li>${tr("l'animale <b>non mangia</b>, è molto abbattuto, vomita o respira male", "your pet <b>won't eat</b>, is very weak, vomits or has trouble breathing")}</li>
+        <li>${tr("si è tolto i punti o il collare", "it has removed the stitches or the cone")}</li>
+        <li>${tr("hai qualsiasi dubbio che sia urgente", "you have any doubt that it could be urgent")}</li>
+      </ul>
+      <p class="tenue piccolo-t">${tr("Questa galleria serve a seguire la guarigione nel tempo, non sostituisce una visita.",
+        "This gallery is for following healing over time, it does not replace a visit.")}</p>
+      <button class="btn grande pieno btn-urgenze" id="b-capito">${tr("Ho capito", "I understand")}</button>
+    </div>`, true);
+  d.classList.add("dialog-urgenze");
+  if (obbligatorio) {
+    d.addEventListener("cancel", (e) => e.preventDefault());
+    d.onclick = null;
+    d.addEventListener("click", (e) => { if (e.target === d) e.stopImmediatePropagation(); }, true);
+  }
+  $("#b-capito", d).onclick = () => {
+    try { localStorage.setItem(chiaveUrgenze(), "1"); } catch { /* niente */ }
+    d.close();
+  };
+}
+
+// ---------------------------------------------------------------- segnala un problema
+function descriviDispositivo() {
+  const ua = navigator.userAgent;
+  let sis = "Computer";
+  if (/iPhone|iPad|iPod/.test(ua)) sis = `${(ua.match(/iPhone|iPad|iPod/) || ["iPhone"])[0]} iOS ${((ua.match(/OS (\d+(?:_\d+)*)/) || [])[1] || "?").replace(/_/g, ".")}`;
+  else if (/Android/.test(ua)) {
+    const modello = (ua.match(/Android [\d.]+; ([^;)]+)/) || [])[1];
+    sis = `Android ${(ua.match(/Android ([\d.]+)/) || [])[1] || "?"}${modello && modello !== "K" ? ` (${modello.trim()})` : ""}`;
+  } else if (/Windows/.test(ua)) sis = "Windows";
+  else if (/Mac OS X/.test(ua)) sis = "Mac";
+  const browser = /SamsungBrowser/.test(ua) ? "Samsung Internet" : /EdgA?\//.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox"
+    : /CriOS|Chrome/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "altro browser";
+  const app = matchMedia("(display-mode: standalone)").matches || navigator.standalone ? "app sulla schermata Home" : "nel browser";
+  return `${sis} · ${browser} · ${app} · schermo ${screen.width}×${screen.height} · pagina ${location.hash || "#/"}`;
+}
+
+function dialogProblema() {
+  const d = apriDialog(`
+    <div class="d-testa"><h3>${tr("Segnala un problema", "Report a problem")}</h3><button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
+    <form id="f-problema">
+      <label>${tr("Cosa non funziona?", "What isn't working?")}
+        <textarea id="pr-testo" rows="4" maxlength="1000" required placeholder="${tr("Es. quando carico il video resta fermo su Preparo il video…", "E.g. when I upload the video it gets stuck on Preparing…")}"></textarea></label>
+      <p class="tenue piccolo-t" style="margin:-.5rem 0 .8rem">${tr("Insieme al messaggio inviamo il tipo di telefono, per capire il problema:", "With your message we send the type of phone, to understand the problem:")}
+        <br><span class="codice" style="font-size:.75rem">${esc(descriviDispositivo())}</span></p>
+      <p class="avviso" style="color:var(--pericolo);background:var(--pericolo-chiaro)">${tr("Per l'animale che sta male non scrivere qui: chiama il veterinario.", "If your pet is unwell, don't write here: call the vet.")}</p>
+      <p class="msg" id="msg-problema"></p>
+      <div class="d-azioni"><button type="button" class="btn" data-chiudi>${tr("Annulla", "Cancel")}</button>
+        <button class="btn primario">${tr("Invia", "Send")}</button></div>
+    </form>`);
+  $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
+  $("#f-problema", d).onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.submitter; btn.disabled = true;
+    const { error } = await sb.rpc("segnala_problema", { testo: $("#pr-testo", d).value, dispositivo: descriviDispositivo() });
+    if (error) {
+      $("#msg-problema", d).textContent = /segnala_problema|schema cache|PGRST20/i.test(error.message)
+        ? tr("Le segnalazioni non sono ancora attive.", "Reports are not active yet.") : error.message;
+      btn.disabled = false;
+      return;
+    }
+    d.close();
+    toast(tr("Grazie! Segnalazione inviata", "Thank you! Report sent"));
+  };
+}
+
 async function router() {
   if (!stato.utente) return paginaLogin();
-  if (stato.ruolo === "cliente" && !privacyLetta() && !$("dialog.dialog")) setTimeout(() => mostraPrivacy(true), 300);
+  if (stato.ruolo === "cliente" && !$("dialog.dialog")) {
+    if (!privacyLetta()) setTimeout(() => mostraPrivacy(true), 300);
+    else if (!urgenzeViste()) setTimeout(() => { if (!$("dialog.dialog[open]")) mostraAvvisoUrgenze(true); }, 300);
+  }
   const [, sezione, id] = (location.hash.slice(1) || "/").split("/");
   try {
     if (sezione === "animale" && id) return await paginaAnimale(id);
@@ -1811,18 +1910,22 @@ async function sezioneRegistro(corpo) {
   if (error) throw error;
   corpo.innerHTML = `
     <input class="cerca" type="search" id="reg-cerca" placeholder="Cerca persona, paziente o azione…" aria-label="Cerca nel registro">
-    <p class="tenue piccolo-t" style="margin:-.3rem 0 .8rem">Ultime 300 azioni. Il registro tiene un anno.</p>
+    <label class="spunta-filtro" style="margin:-.2rem 0 .5rem"><input type="checkbox" id="reg-problemi"> Solo problemi segnalati</label>
+    <p class="tenue piccolo-t" style="margin:0 0 .8rem">Ultime 300 azioni. Il registro tiene un anno.</p>
     <ul class="registro" id="reg-lista"></ul>`;
   const disegna = () => {
     const q = $("#reg-cerca", corpo).value.trim().toLowerCase();
-    const righe = data.filter((r) => !q || [r.chi_nome, r.azione, r.dettaglio].some((v) => (v || "").toLowerCase().includes(q)));
+    const soloProblemi = $("#reg-problemi", corpo).checked;
+    const righe = data.filter((r) => (!soloProblemi || r.azione === "Problema segnalato")
+      && (!q || [r.chi_nome, r.azione, r.dettaglio].some((v) => (v || "").toLowerCase().includes(q))));
     $("#reg-lista", corpo).innerHTML = righe.length ? righe.map((r) => `
-      <li class="${/eliminat|rimoss/i.test(r.azione) ? "grave" : ""}">
+      <li class="${/eliminat|rimoss/i.test(r.azione) ? "grave" : r.azione === "Problema segnalato" ? "problema" : ""}">
         <span class="quando">${new Date(r.quando).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
         <span><strong>${esc(r.azione)}</strong> · ${esc(r.chi_nome || "—")}<br><span class="tenue">${esc(r.dettaglio || "")}</span></span>
       </li>`).join("") : `<li class="vuoto">${data.length ? "Nessun risultato." : "Ancora niente: le azioni compaiono da quando è installato il registro."}</li>`;
   };
   $("#reg-cerca", corpo).oninput = disegna;
+  $("#reg-problemi", corpo).onchange = disegna;
   disegna();
 }
 

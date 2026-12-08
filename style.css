@@ -389,3 +389,17 @@ dialog.largo { width: min(1000px, calc(100vw - 24px)); }
 .registro .quando { color: var(--tenue); font-size: .78rem; }
 .registro .vuoto { display: block; }
 .voce .info .badge.urgente, .testata-animale .badge.urgente { display: inline-flex; width: auto; color: var(--pericolo); font-weight: 700; margin-left: .3rem; font-size: .7rem; padding: .1rem .45rem; }
+
+/* ---------- Avviso urgenze (clienti) ---------- */
+dialog.dialog-urgenze { border-top: 8px solid var(--pericolo); }
+.avviso-urgenze { text-align: left; }
+.avviso-urgenze .icona-urgenze { display: grid; place-items: center; width: 64px; height: 64px; margin: .2rem auto .8rem;
+  border-radius: 50%; background: var(--pericolo-chiaro); color: var(--pericolo); }
+.avviso-urgenze .icona-urgenze .ic { width: 36px; height: 36px; }
+.avviso-urgenze h2 { color: var(--pericolo); text-align: center; font-size: 1.35rem; line-height: 1.25; margin: 0 0 1rem; }
+.avviso-urgenze .forte { font-weight: 700; font-size: 1.05rem; background: var(--pericolo-chiaro); color: var(--pericolo);
+  border-radius: 10px; padding: .7rem .8rem; }
+.avviso-urgenze ul { padding-left: 1.2rem; margin: .4rem 0 1rem; }
+.avviso-urgenze li { margin: .35rem 0; font-size: 1.02rem; }
+.btn-urgenze { background: var(--pericolo); color: #fff; border-color: var(--pericolo); margin-top: .4rem; }
+.registro li.problema strong { color: var(--proprietario); }
