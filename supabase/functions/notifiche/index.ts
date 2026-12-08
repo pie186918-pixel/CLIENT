@@ -2,7 +2,7 @@
 // VetGallery — Edge Function "notifiche"
 // Dopo il caricamento di una foto avvisa chi deve saperlo:
 //  - foto del proprietario → solo il veterinario di riferimento
-//    (se non c'è, i responsabili)
+//    (se è in ferie, il suo sostituto; se non c'è, i responsabili)
 //  - foto della clinica    → il proprietario
 // Richiede i Secrets VAPID_PUBLIC_KEY e VAPID_PRIVATE_KEY.
 // =====================================================================
@@ -128,7 +128,13 @@ Deno.serve(async (req) => {
 
       if (foto.autore_ruolo === "proprietario") {
         if (animale?.veterinario_id) {
-          destinatari = [animale.veterinario_id];
+          // Se il veterinario è in ferie l'avviso va al sostituto (aggiornamento 10)
+          let vet = animale.veterinario_id;
+          const { data: sv, error: es } = await admin
+            .from("staff").select("sostituto_id, ferie_fino").eq("user_id", vet).maybeSingle();
+          const oggi = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
+          if (!es && sv?.sostituto_id && (!sv.ferie_fino || sv.ferie_fino >= oggi)) vet = sv.sostituto_id;
+          destinatari = [vet];
         } else {
           const { data: resp } = await admin.from("staff").select("user_id").eq("ruolo", "responsabile");
           destinatari = (resp ?? []).map((r) => r.user_id);

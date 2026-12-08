@@ -75,3 +75,8 @@ e conviene tenere il progetto Supabase in una regione europea.
   e i Secrets `B2_KEY_ID`, `B2_APP_KEY`, `B2_BUCKET`, `B2_ENDPOINT` (es. `https://s3.eu-central-003.backblazeb2.com`), `B2_REGION` (es. `eu-central-003`).
   Il bucket su Backblaze deve essere **privato**. I file su Backblaze hanno percorsi che iniziano con `b2/`.
   I video ora sono in 720p con l'audio (circa 1,5-2 MB per 5 secondi), le foto fino a 2400 px.
+- `supabase/aggiornamento-10-sostituto-ora.sql`: **ferie e sostituto** e **ora dello scatto** sulle foto.
+  Ogni veterinario imposta le ferie da **Account → Vado in ferie** (il responsabile anche per gli altri, da Gestione → Ferie):
+  sceglie il sostituto e l'ultimo giorno. Il sostituto riceve gli avvisi dei pazienti, li vede in "Solo i miei pazienti"
+  e può segnare le foto come viste. Il giorno dopo la fine tutto torna da solo. Va ridistribuita la funzione `notifiche`.
+  Su ogni foto compaiono data e ora dello scatto (lette dalla foto stessa; l'ora c'è solo se lo scatto è del giorno scelto).
