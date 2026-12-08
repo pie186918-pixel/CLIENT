@@ -403,3 +403,22 @@ dialog.dialog-urgenze { border-top: 8px solid var(--pericolo); }
 .avviso-urgenze li { margin: .35rem 0; font-size: 1.02rem; }
 .btn-urgenze { background: var(--pericolo); color: #fff; border-color: var(--pericolo); margin-top: .4rem; }
 .registro li.problema strong { color: var(--proprietario); }
+
+/* ---------- Guida "Come si usa" ---------- */
+.btn-guida { margin-top: 1rem; justify-content: center; gap: .5rem; font-size: 1.05rem; }
+.testo-guida { max-height: 60vh; overflow-y: auto; padding-right: .3rem; font-size: 1.05rem; }
+.passo-guida { display: flex; gap: .8rem; padding: .8rem 0; border-bottom: 1px solid var(--bordo); }
+.passo-guida:first-child { padding-top: 0; }
+.num-guida { flex: 0 0 2.2rem; height: 2.2rem; border-radius: 50%; background: var(--primario); color: var(--primario-testo);
+  display: grid; place-items: center; font-weight: 700; font-size: 1.15rem; }
+.corpo-guida { flex: 1; min-width: 0; }
+.corpo-guida h4 { margin: .25rem 0 .35rem; font-size: 1.1rem; display: flex; align-items: center; gap: .4rem; }
+.corpo-guida p { margin: 0 0 .35rem; }
+.ico-guida { display: inline-flex; vertical-align: middle; }
+.ico-guida svg { width: 1.1em; height: 1.1em; }
+.tasto-guida { display: inline-block; min-width: 1.5em; text-align: center; border: 1px solid var(--bordo); border-radius: 6px;
+  padding: 0 .3em; background: var(--card); font-weight: 700; }
+.urgente-guida { display: flex; gap: .6rem; align-items: flex-start; margin-top: .9rem; padding: .7rem .8rem;
+  border-radius: var(--r); background: var(--pericolo-chiaro); color: var(--pericolo); }
+.urgente-guida svg { flex: 0 0 1.4rem; width: 1.4rem; height: 1.4rem; margin-top: .1rem; }
+.urgente-guida p { margin: 0; }

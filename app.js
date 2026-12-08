@@ -2,6 +2,7 @@
 // Per aggiornarla, cambiare il numero e provare tutto prima di pubblicare.
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
 import { testoPrivacy } from "./privacy.js";
+import { testoComeSiUsa } from "./comesiusa.js?v=26";
 import {
   SUPABASE_URL, SUPABASE_ANON_KEY, NOME_CLINICA, EMAIL_DOMINIO,
   FUNZIONE_GESTIONE, FUNZIONE_NOTIFICHE, FUNZIONE_ARCHIVIO, VAPID_PUBLIC_KEY,
@@ -170,6 +171,8 @@ function mostra(html) {
   collegaInstalla();
   const bpr = $("#b-privacy");
   if (bpr) bpr.onclick = () => mostraPrivacy(false);
+  const bgu = $("#b-guida");
+  if (bgu) bgu.onclick = mostraComeSiUsa;
   const ba = $("#b-account");
   if (ba) ba.onclick = dialogPassword;
   const bn = $("#b-notifiche");
@@ -555,7 +558,7 @@ function layout(contenuto, indietro) {
     </div></nav>` : ""}
     </header>
     <main class="contenuto">${contenuto}
-      ${stato.ruolo === "cliente" ? `<p class="piede"><button type="button" class="link" id="b-privacy">${tr("Informativa sulla privacy", "Privacy notice")}</button></p>` : ""}
+      ${stato.ruolo === "cliente" ? `<p class="piede"><button type="button" class="link" id="b-guida">${tr("Come si usa", "How to use it")}</button> · <button type="button" class="link" id="b-privacy">${tr("Informativa sulla privacy", "Privacy notice")}</button></p>` : ""}
     </main>`;
 }
 
@@ -1143,6 +1146,16 @@ function mostraPrivacy(obbligatoria = false) {
   $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
 }
 
+// ---------------------------------------------------------------- guida "Come si usa" (clienti)
+function mostraComeSiUsa() {
+  const d = apriDialog(`
+    <div class="d-testa"><h3>${tr("Come si usa", "How to use it")}</h3>
+      <button class="chiudi" data-chiudi aria-label="${tr("Chiudi", "Close")}">×</button></div>
+    <div class="testo-guida">${testoComeSiUsa(L(), ic)}</div>
+    <div class="d-azioni"><button class="btn primario pieno" data-chiudi>${tr("Ho capito", "Got it")}</button></div>`, true);
+  $$("[data-chiudi]", d).forEach((b) => (b.onclick = () => d.close()));
+}
+
 // ---------------------------------------------------------------- avviso urgenze (clienti)
 // Si vede subito dopo "Ho letto" della privacy; chi l'aveva già letta lo vede una volta al prossimo accesso.
 // Si può rileggere da Account → "Quando chiamare il veterinario".
@@ -1297,6 +1310,7 @@ function paginaLogin() {
         <button class="btn primario pieno grande" type="submit">${t("Entra", "Log in")}</button>
         <p class="msg" id="msg" role="alert">${esc(msgPrima)}</p>
       </form>
+      ${clinica ? "" : `<button type="button" class="btn pieno btn-guida" id="b-guida">${ic("fumetto")} ${t("Come si usa? Guida in 5 passi", "How does it work? 5-step guide")}</button>`}
       ${clinica ? "" : `<p class="nota">${t(
         "Codice e password sono nel messaggio che ti ha mandato il veterinario. Se non li trovi, chiedi al veterinario una nuova password.",
         "Your code and password are in the message your vet sent you. If you can't find them, ask your vet for a new password.")}</p>`}
@@ -1311,6 +1325,8 @@ function paginaLogin() {
     $("#i-user").value = valoreUser;
     const bpr = $("#b-privacy");
     if (bpr) bpr.onclick = () => mostraPrivacy(false);
+    const bgu = $("#b-guida");
+    if (bgu) bgu.onclick = mostraComeSiUsa;
 
     $("#b-occhio").onclick = () => {
       const p = $("#i-pass");
