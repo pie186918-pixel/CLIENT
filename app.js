@@ -341,7 +341,7 @@ const togliAccessoSalvato = () => {
 function esciOra() {
   const uscito = stato.utente?.id;
   togliAccessoSalvato(); // se si ricarica la pagina, si riparte dall'accesso
-  Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "", responsabile: false, io: null, sostituisco: [] });
+  Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "", responsabile: false, io: null, sostituisco: [], urgenzeViste: false });
   if (location.hash && location.hash !== "#/") history.replaceState(null, "", location.pathname + location.search);
   router();
   (async () => {
@@ -1062,7 +1062,7 @@ async function avvio() {
   sb.auth.onAuthStateChange((evento) => {
     // Se si è già usciti con Esci, la pagina di accesso è già aperta: non si ridisegna
     if (evento === "SIGNED_OUT" && stato.utente) {
-      Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "", responsabile: false, io: null, sostituisco: [] });
+      Object.assign(stato, { utente: null, ruolo: null, cliente: null, nome: "", responsabile: false, io: null, sostituisco: [], urgenzeViste: false });
       router();
     }
   });
@@ -1133,7 +1133,7 @@ function mostraPrivacy(obbligatoria = false) {
     $("#b-ho-letto", d).addEventListener("click", async () => {
       try { localStorage.setItem(`privacy-${stato.utente.id}`, "1"); } catch { /* niente */ }
       d.close(); // si chiude subito; il salvataggio nel database avviene dopo
-      setTimeout(() => mostraAvvisoUrgenze(true), 250);
+      controllaAvvisiCliente(); // poi l'avviso sulle urgenze
       try {
         const { error } = await sb.rpc("accetta_privacy");
         if (!error && stato.cliente) stato.cliente.privacy_il = new Date().toISOString();
@@ -1148,7 +1148,21 @@ function mostraPrivacy(obbligatoria = false) {
 // Si può rileggere da Account → "Quando chiamare il veterinario".
 const chiaveUrgenze = () => `urgenze-${stato.utente?.id}`;
 function urgenzeViste() {
+  if (stato.urgenzeViste) return true;
   try { return localStorage.getItem(chiaveUrgenze()) === "1"; } catch { return true; }
+}
+
+// Privacy e avviso urgenze per i clienti: un controllo alla volta, e mai sopra un'altra finestra aperta
+let avvisiInAttesa = false;
+function controllaAvvisiCliente() {
+  if (stato.ruolo !== "cliente" || avvisiInAttesa) return;
+  avvisiInAttesa = true;
+  setTimeout(() => {
+    avvisiInAttesa = false;
+    if (stato.ruolo !== "cliente" || document.querySelector("dialog[open]")) return;
+    if (!privacyLetta()) mostraPrivacy(true);
+    else if (!urgenzeViste()) mostraAvvisoUrgenze(true);
+  }, 300);
 }
 function mostraAvvisoUrgenze(obbligatorio = false) {
   const d = apriDialog(`
@@ -1176,6 +1190,7 @@ function mostraAvvisoUrgenze(obbligatorio = false) {
     d.addEventListener("click", (e) => { if (e.target === d) e.stopImmediatePropagation(); }, true);
   }
   $("#b-capito", d).onclick = () => {
+    stato.urgenzeViste = true;
     try { localStorage.setItem(chiaveUrgenze(), "1"); } catch { /* niente */ }
     d.close();
   };
@@ -1228,10 +1243,7 @@ function dialogProblema() {
 
 async function router() {
   if (!stato.utente) return paginaLogin();
-  if (stato.ruolo === "cliente" && !$("dialog.dialog")) {
-    if (!privacyLetta()) setTimeout(() => mostraPrivacy(true), 300);
-    else if (!urgenzeViste()) setTimeout(() => { if (!$("dialog.dialog[open]")) mostraAvvisoUrgenze(true); }, 300);
-  }
+  controllaAvvisiCliente();
   const [, sezione, id] = (location.hash.slice(1) || "/").split("/");
   try {
     if (sezione === "animale" && id) return await paginaAnimale(id);
