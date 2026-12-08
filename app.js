@@ -2,7 +2,7 @@
 // Per aggiornarla, cambiare il numero e provare tutto prima di pubblicare.
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
 import { testoPrivacy } from "./privacy.js";
-import { testoComeSiUsa } from "./comesiusa.js?v=26";
+import { testoComeSiUsa } from "./comesiusa.js?v=27";
 import {
   SUPABASE_URL, SUPABASE_ANON_KEY, NOME_CLINICA, EMAIL_DOMINIO,
   FUNZIONE_GESTIONE, FUNZIONE_NOTIFICHE, FUNZIONE_ARCHIVIO, VAPID_PUBLIC_KEY,
@@ -1022,11 +1022,22 @@ function selettoreFoto(p, titolo = tr("Foto e video", "Photos and videos")) {
     </div>
     <input id="${p}-camera" type="file" accept="image/*" capture="environment">
     <input id="${p}-video" type="file" accept="video/*" capture="environment">
-    <input id="${p}-galleria" type="file" accept="image/*,video/*" multiple>
+    <!-- Le estensioni oltre a image/* e video/* fanno aprire su Android la scelta completa
+         (Galleria, Google Foto, cartelle di WhatsApp...) invece del solo selettore di foto -->
+    <input id="${p}-galleria" type="file" accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.heic,.heif,.mp4,.mov,.3gp" multiple>
     <p class="tenue piccolo-t nota-video">${tr(`Video: massimo ${MAX_SECONDI_VIDEO} secondi, con audio (se è più lungo si tengono i primi ${MAX_SECONDI_VIDEO}).`,
       `Videos: up to ${MAX_SECONDI_VIDEO} seconds, with sound (longer videos are cut to the first ${MAX_SECONDI_VIDEO}).`)}</p>
     <div class="anteprime" id="${p}-anteprime"></div>
   </div>`;
+}
+
+// Alcuni file scelti dalle cartelle (es. WhatsApp) arrivano senza tipo: lo ricava dall'estensione
+const TIPI_EST = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic",
+  heif: "image/heif", mp4: "video/mp4", mov: "video/quicktime", "3gp": "video/3gpp" };
+function conTipo(f) {
+  if (f.type && f.type !== "application/octet-stream") return f;
+  const tipo = TIPI_EST[(f.name.split(".").pop() || "").toLowerCase()];
+  return tipo ? new File([f], f.name, { type: tipo, lastModified: f.lastModified }) : f;
 }
 
 function collegaSelettore(p, massimo = Infinity) {
@@ -1041,7 +1052,7 @@ function collegaSelettore(p, massimo = Infinity) {
   for (const id of [`${p}-camera`, `${p}-video`, `${p}-galleria`]) {
     const inp = $(`#${id}`);
     inp.onchange = () => {
-      const nuove = [...inp.files].filter((f) => /^(image|video)\//.test(f.type) || /\.(heic|heif)$/i.test(f.name));
+      const nuove = [...inp.files].map(conTipo).filter((f) => /^(image|video)\//.test(f.type));
       const posto = massimo - scelte.length;
       if (nuove.length > posto) {
         toast(posto > 0
