@@ -347,3 +347,45 @@ dialog.largo { width: min(1000px, calc(100vw - 24px)); }
 .card.ferie .riga-strumento + .riga-strumento { margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--bordo); }
 .in-ferie { display: block; color: var(--primario); font-size: .85rem; font-weight: 600; margin-top: .15rem; }
 .passa-sostituzione { margin: 0 0 .9rem; padding: .7rem .8rem; border-radius: var(--r); background: var(--primario-chiaro); }
+
+/* ---------- Urgenti ---------- */
+.badge.urgente { display: inline-flex; align-items: center; gap: .2rem; background: var(--pericolo-chiaro); color: var(--pericolo); vertical-align: middle; }
+.badge.urgente .ic { width: .9em; height: .9em; }
+.card.urgenti { border-left: 4px solid var(--pericolo); }
+.card.urgenti h3 { color: var(--pericolo); }
+.riga-urgente { margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--bordo); }
+
+/* ---------- Sezioni di Gestione ---------- */
+.sezione-gestione { margin-top: 1rem; }
+.sezione-gestione summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; }
+.sezione-gestione summary::-webkit-details-marker { display: none; }
+.sezione-gestione summary::after { content: "›"; font-size: 1.4rem; color: var(--tenue); transition: transform .2s; }
+.sezione-gestione[open] summary::after { transform: rotate(90deg); }
+.sezione-gestione summary h3 { margin: 0; display: flex; align-items: center; gap: .4rem; }
+.corpo-sezione { margin-top: 1rem; }
+.corpo-sezione h4 { margin: 1.2rem 0 .5rem; }
+.numeri { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+.numeri div { background: var(--primario-chiaro); border-radius: var(--r); padding: .6rem .4rem; text-align: center; }
+.numeri strong { display: block; font-size: 1.4rem; }
+.numeri span { font-size: .75rem; color: var(--tenue); }
+.barre { display: flex; align-items: flex-end; gap: .35rem; height: 140px; }
+.barre .col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+.barre .pila { width: 100%; min-height: 2px; display: flex; flex-direction: column-reverse; border-radius: 4px 4px 0 0; overflow: hidden; }
+.barre .num { font-size: .7rem; color: var(--tenue); }
+.barre .et { font-size: .65rem; color: var(--tenue); white-space: nowrap; margin-top: .2rem; }
+.barre i, .legenda i { display: block; }
+.barre i.p, .legenda i.p { background: var(--proprietario); }
+.barre i.c, .legenda i.c { background: var(--primario); }
+.legenda { display: flex; gap: 1rem; font-size: .8rem; color: var(--tenue); margin: .4rem 0 0; }
+.legenda span { display: inline-flex; align-items: center; gap: .3rem; }
+.legenda i { width: .8rem; height: .8rem; border-radius: 2px; }
+.tabella-scorre { overflow-x: auto; }
+.tabella { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.tabella th, .tabella td { padding: .45rem .4rem; text-align: left; border-bottom: 1px solid var(--bordo); white-space: nowrap; }
+.tabella th { color: var(--tenue); font-weight: 600; font-size: .75rem; }
+.registro { list-style: none; margin: 0; padding: 0; }
+.registro li { display: grid; grid-template-columns: 5.5rem 1fr; gap: .6rem; padding: .55rem 0; border-bottom: 1px solid var(--bordo); font-size: .88rem; }
+.registro li.grave strong { color: var(--pericolo); }
+.registro .quando { color: var(--tenue); font-size: .78rem; }
+.registro .vuoto { display: block; }
+.voce .info .badge.urgente, .testata-animale .badge.urgente { display: inline-flex; width: auto; color: var(--pericolo); font-weight: 700; margin-left: .3rem; font-size: .7rem; padding: .1rem .45rem; }

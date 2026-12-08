@@ -115,6 +115,10 @@ const ICONE = {
   lucchetto: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   sole: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   luna: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+  allerta: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
+  grafico: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  registro: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  dormiente: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   auto: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
 };
 const ic = (nome) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONE[nome] || ""}</svg>`;
@@ -1036,6 +1040,13 @@ async function caricaRuolo(user) {
   return false;
 }
 
+// Pazienti urgenti (aggiornamento 11). Se la colonna non c'è ancora, la query si rifà senza.
+async function conUrgente(query) {
+  const r = await query(", urgente");
+  return r.error && /urgente/.test(r.error.message) ? await query("") : r;
+}
+const bollinoUrgente = (a) => a?.urgente ? `<span class="badge urgente">${ic("allerta")} Urgente</span>` : "";
+
 // Chi sto sostituendo in questo momento (se l'aggiornamento 10 non c'è, nessuno)
 async function leggiSostituzioni() {
   stato.sostituisco = [];
@@ -1205,10 +1216,10 @@ function paginaLogin() {
 // Foto caricate dai proprietari che nessuno della clinica ha ancora aperto (aggiornamento 6)
 async function fotoDaVedere() {
   try {
-    const { data, error } = await sb.from("foto")
-      .select("id, animale_id, creato_il, animali(nome, specie, veterinario_id, clienti(nome))")
+    const { data, error } = await conUrgente((u) => sb.from("foto")
+      .select(`id, animale_id, creato_il, animali(nome, specie, veterinario_id${u}, clienti(nome))`)
       .is("vista_il", null).eq("autore_ruolo", "proprietario")
-      .order("creato_il", { ascending: false }).limit(300);
+      .order("creato_il", { ascending: false }).limit(300));
     return error ? null : data;
   } catch { return null; }
 }
@@ -1225,7 +1236,7 @@ function quandoFa(iso) {
 
 async function paginaClienti() {
   const [{ data: clienti, error }, nuove, staff] = await Promise.all([
-    sb.from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie, veterinario_id)").order("nome"),
+    conUrgente((u) => sb.from("clienti").select(`id, nome, codice, telefono, animali(id, nome, specie, veterinario_id${u})`).order("nome")),
     fotoDaVedere(),
     elencoStaff(),
   ]);
@@ -1233,6 +1244,7 @@ async function paginaClienti() {
 
   mostra(layout(`
     ${cardInstalla()}${cardNotifiche()}${cardFerie(staff)}
+    <div id="urgenti"></div>
     <div id="da-vedere"></div>
     <div class="riga-titolo"><h2>Clienti</h2>
       <button class="btn primario" id="b-nuovo">+ Nuovo cliente</button></div>
@@ -1250,20 +1262,37 @@ async function paginaClienti() {
       perAnimale.set(f.animale_id, g);
     }
     const totale = [...perAnimale.values()].reduce((t, g) => t + g.quante, 0);
+    // Prima gli urgenti
+    const gruppi = [...perAnimale.entries()].sort((a, b) => (b[1].an?.urgente ? 1 : 0) - (a[1].an?.urgente ? 1 : 0));
     $("#da-vedere").innerHTML = totale ? `<div class="card da-vedere">
       <div class="riga-titolo" style="margin-bottom:.6rem"><h3>${ic("camera")} Da vedere</h3><span class="conta">${totale}</span></div>
-      <ul class="lista">${[...perAnimale.entries()].map(([aid, g]) => `
+      <ul class="lista">${gruppi.map(([aid, g]) => `
         <li><a class="voce" href="#/animale/${aid}">
           <span class="ico" aria-hidden="true">${iniziale(g.an?.nome)}</span>
-          <span class="info"><strong>${esc(g.an?.nome || "")}</strong>
+          <span class="info"><strong>${esc(g.an?.nome || "")} ${bollinoUrgente(g.an)}</strong>
             <span>${esc(g.an?.clienti?.nome || "")} · ${g.quante} ${g.quante === 1 ? "foto nuova" : "foto nuove"} · ${quandoFa(g.ultima)}</span></span>
           <span class="freccia">›</span></a></li>`).join("")}</ul></div>`
       : `<p class="tutto-visto">✓ Nessuna foto nuova da vedere${miei ? " tra i tuoi pazienti" : ""}</p>`;
   };
 
+  // Riquadro dei pazienti urgenti (rispetta "Solo i miei pazienti")
+  const disegnaUrgenti = (miei) => {
+    const urg = clienti.flatMap((c) => c.animali.filter((a) => a.urgente && (!miei || seguoIo(a.veterinario_id)))
+      .map((a) => ({ a, c })));
+    $("#urgenti").innerHTML = urg.length ? `<div class="card urgenti">
+      <div class="riga-titolo" style="margin-bottom:.6rem"><h3>${ic("allerta")} Urgenti</h3><span class="conta">${urg.length}</span></div>
+      <ul class="lista">${urg.map(({ a, c }) => `
+        <li><a class="voce" href="#/animale/${a.id}">
+          <span class="ico" aria-hidden="true">${iniziale(a.nome)}</span>
+          <span class="info"><strong>${esc(a.nome)}</strong>
+            <span>${esc(c.nome)}${a.veterinario_id ? ` · ${esc(nomeDi(staff, a.veterinario_id))}` : ""}</span></span>
+          <span class="freccia">›</span></a></li>`).join("")}</ul></div>` : "";
+  };
+
   const disegna = () => {
     const q = $("#cerca").value.trim().toLowerCase();
     const miei = $("#solo-miei").checked;
+    disegnaUrgenti(miei);
     disegnaDaVedere(miei);
     const trovati = clienti
       .filter((c) => !miei || c.animali.some((a) => seguoIo(a.veterinario_id)))
@@ -1272,7 +1301,7 @@ async function paginaClienti() {
     $("#lista").innerHTML = trovati.length ? trovati.map((c) => `
       <li><a class="voce" href="#/cliente/${c.id}">
         <span class="ico" aria-hidden="true">${iniziale(c.nome)}</span>
-        <span class="info"><strong>${esc(c.nome)}</strong>
+        <span class="info"><strong>${esc(c.nome)} ${c.animali.some((a) => a.urgente) ? bollinoUrgente({ urgente: true }) : ""}</strong>
           <span><span class="codice">${esc(c.codice)}</span> · ${c.animali.length ? esc(c.animali.map((a) => a.nome).join(", ")) : "nessun animale"}</span></span>
         <span class="freccia">›</span></a></li>`).join("")
       : `<li class="vuoto">${clienti.length ? "Nessun risultato." : "Ancora nessun cliente. Crea il primo con “Nuovo cliente”."}</li>`;
@@ -1419,9 +1448,9 @@ function puoEliminareCliente(c) {
 }
 
 async function paginaCliente(id) {
-  const { data: c, error } = await sb
-    .from("clienti").select("id, nome, codice, telefono, animali(id, nome, specie, razza, veterinario_id, foto(count))")
-    .eq("id", id).maybeSingle();
+  const { data: c, error } = await conUrgente((u) => sb
+    .from("clienti").select(`id, nome, codice, telefono, animali(id, nome, specie, razza, veterinario_id${u}, foto(count))`)
+    .eq("id", id).maybeSingle());
   if (error) throw error;
   if (!c) throw new Error("Cliente non trovato");
   const staff = await elencoStaff();
@@ -1445,7 +1474,7 @@ async function paginaCliente(id) {
     <ul class="lista" style="margin-bottom:1rem">${c.animali.length ? c.animali.map((a) => `
       <li><a class="voce" href="#/animale/${a.id}">
         <span class="ico" aria-hidden="true">${iniziale(a.nome)}</span>
-        <span class="info"><strong>${esc(a.nome)}</strong>
+        <span class="info"><strong>${esc(a.nome)} ${bollinoUrgente(a)}</strong>
           <span>${esc([a.specie, a.razza].filter(Boolean).join(" · ") || "—")} · ${a.foto[0]?.count ?? 0} foto${a.veterinario_id ? ` · ${ic("stetoscopio")} ${esc(nomeVet(a.veterinario_id) || "")}` : ""}</span></span>
         <span class="freccia">›</span></a></li>`).join("")
       : `<li class="vuoto">Nessun animale. Aggiungilo qui sotto.</li>`}</ul>
@@ -1559,7 +1588,31 @@ async function paginaGestione() {
       </select></label>
       <p class="msg" id="msg-staff"></p>
       <button class="btn primario">Crea account</button>
-    </form>`));
+    </form>
+
+    <details class="card sezione-gestione" id="g-statistiche">
+      <summary><h3>${ic("grafico")} Statistiche</h3></summary><div class="corpo-sezione"></div></details>
+    <details class="card sezione-gestione" id="g-inattivi">
+      <summary><h3>${ic("dormiente")} Clienti inattivi</h3></summary><div class="corpo-sezione"></div></details>
+    <details class="card sezione-gestione" id="g-registro">
+      <summary><h3>${ic("registro")} Registro attività</h3></summary><div class="corpo-sezione"></div></details>`));
+
+  // Le tre sezioni si caricano solo quando si aprono
+  for (const [sel, carica] of [["#g-statistiche", sezioneStatistiche], ["#g-inattivi", sezioneInattivi], ["#g-registro", sezioneRegistro]]) {
+    const det = $(sel);
+    det.ontoggle = () => {
+      if (!det.open || det.dataset.caricata) return;
+      det.dataset.caricata = "1";
+      const corpo = $(".corpo-sezione", det);
+      corpo.innerHTML = `<p class="tenue">Caricamento…</p>`;
+      carica(corpo).catch((err) => {
+        det.dataset.caricata = "";
+        corpo.innerHTML = `<p class="msg">${/statistiche|clienti_inattivi|registro|schema cache|PGRST20/i.test(err.message)
+          ? "Va eseguito supabase/aggiornamento-11-urgenti-registro-statistiche.sql su Supabase."
+          : esc(err.message)}</p>`;
+      });
+    };
+  }
 
   // Il nome utente si propone da solo finché non lo si cambia a mano
   let utenteToccato = false;
@@ -1671,6 +1724,96 @@ async function paginaGestione() {
       }
     };
   }));
+}
+
+// ---------------------------------------------------------------- statistiche (solo responsabile)
+async function sezioneStatistiche(corpo) {
+  const { data: st, error } = await sb.rpc("statistiche");
+  if (error) throw error;
+  const sett = st.settimane || [];
+  const max = Math.max(1, ...sett.map((w) => w.proprietari + w.clinica));
+  const ore = (h) => h == null ? "—" : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${String(h).replace(".", ",")} ore` : `${Math.round(h / 24)} giorni`;
+  corpo.innerHTML = `
+    <div class="numeri">
+      <div><strong>${st.clienti}</strong><span>clienti</span></div>
+      <div><strong>${st.pazienti}</strong><span>pazienti</span></div>
+      <div><strong>${st.urgenti}</strong><span>urgenti</span></div>
+      <div><strong>${st.da_vedere}</strong><span>foto da vedere</span></div>
+    </div>
+    <h4>Foto caricate nelle ultime 8 settimane</h4>
+    <div class="barre">${sett.map((w) => `
+      <div class="col" title="${w.proprietari} dai proprietari, ${w.clinica} dalla clinica">
+        <span class="num">${w.proprietari + w.clinica}</span>
+        <div class="pila" style="height:${Math.round(((w.proprietari + w.clinica) / max) * 100)}%">
+          <i class="p" style="flex:${w.proprietari}"></i><i class="c" style="flex:${w.clinica}"></i></div>
+        <span class="et">${new Date(w.inizio).toLocaleDateString("it-IT", { day: "numeric", month: "short" })}</span>
+      </div>`).join("")}</div>
+    <p class="legenda"><span><i class="p"></i> Proprietari</span><span><i class="c"></i> Clinica</span></p>
+    <h4>Veterinari · ultimi 30 giorni</h4>
+    <div class="tabella-scorre"><table class="tabella">
+      <thead><tr><th>Veterinario</th><th>Pazienti</th><th>Foto ricevute</th><th>Viste</th><th>Tempo per vederle</th><th>Risposte</th></tr></thead>
+      <tbody>${(st.veterinari || []).map((v) => `<tr>
+        <td>${esc(v.nome || "—")}</td><td>${v.pazienti}</td><td>${v.foto_ricevute}</td><td>${v.viste}</td>
+        <td>${ore(v.ore_mediana)}</td><td>${v.risposte}</td></tr>`).join("")}</tbody>
+    </table></div>
+    <p class="tenue piccolo-t">"Tempo per vederle" è il tempo tipico tra quando il proprietario carica una foto e quando il veterinario la apre.</p>`;
+}
+
+// ---------------------------------------------------------------- clienti inattivi (solo responsabile)
+async function sezioneInattivi(corpo) {
+  corpo.innerHTML = `
+    <label class="riga-lingua" style="margin-top:0">Nessuna attività da
+      <select id="in-giorni"><option value="90">3 mesi</option><option value="180" selected>6 mesi</option><option value="365">1 anno</option></select></label>
+    <p class="tenue piccolo-t" style="margin:.2rem 0 .8rem">Attività = ultimo accesso o ultima foto caricata.</p>
+    <ul class="lista" id="in-lista"></ul>`;
+  const carica = async () => {
+    const lista = $("#in-lista", corpo);
+    lista.innerHTML = `<li class="vuoto">Caricamento…</li>`;
+    const { data, error } = await sb.rpc("clienti_inattivi", { giorni: +$("#in-giorni", corpo).value });
+    if (error) throw error;
+    const quando = (iso) => iso ? fmtData(iso.slice(0, 10)) : "mai";
+    lista.innerHTML = data.length ? data.map((c) => `
+      <li class="voce" style="flex-wrap:wrap">
+        <span class="ico" aria-hidden="true">${iniziale(c.nome)}</span>
+        <a class="info" href="#/cliente/${c.id}"><strong>${esc(c.nome)}</strong>
+          <span><span class="codice">${esc(c.codice)}</span> · ${c.animali} ${c.animali === 1 ? "animale" : "animali"}</span>
+          <span>Ultimo accesso: ${quando(c.ultimo_accesso)} · ultima foto: ${quando(c.ultima_foto)}</span></a>
+        <span class="azioni"><button class="btn piccolo pericolo" data-elimina-inattivo="${c.id}">Elimina</button></span>
+      </li>`).join("") : `<li class="vuoto">Nessun cliente inattivo in questo periodo.</li>`;
+    $$("[data-elimina-inattivo]", lista).forEach((b) => (b.onclick = async () => {
+      const c = data.find((x) => x.id === b.dataset.eliminaInattivo);
+      if (!confirm(`Eliminare ${c.nome}, i suoi animali e tutte le foto?\n\nNon si può annullare.`)) return;
+      b.disabled = true;
+      try {
+        await chiamaFunzione({ azione: "elimina", cliente_id: c.id });
+        toast(`${c.nome} eliminato`);
+        carica().catch((err) => toast(err.message, true));
+      } catch (err) { toast(err.message, true); b.disabled = false; }
+    }));
+  };
+  $("#in-giorni", corpo).onchange = () => carica().catch((err) => toast(err.message, true));
+  await carica();
+}
+
+// ---------------------------------------------------------------- registro attività (solo responsabile)
+async function sezioneRegistro(corpo) {
+  const { data, error } = await sb.from("registro").select("*").order("quando", { ascending: false }).limit(300);
+  if (error) throw error;
+  corpo.innerHTML = `
+    <input class="cerca" type="search" id="reg-cerca" placeholder="Cerca persona, paziente o azione…" aria-label="Cerca nel registro">
+    <p class="tenue piccolo-t" style="margin:-.3rem 0 .8rem">Ultime 300 azioni. Il registro tiene un anno.</p>
+    <ul class="registro" id="reg-lista"></ul>`;
+  const disegna = () => {
+    const q = $("#reg-cerca", corpo).value.trim().toLowerCase();
+    const righe = data.filter((r) => !q || [r.chi_nome, r.azione, r.dettaglio].some((v) => (v || "").toLowerCase().includes(q)));
+    $("#reg-lista", corpo).innerHTML = righe.length ? righe.map((r) => `
+      <li class="${/eliminat|rimoss/i.test(r.azione) ? "grave" : ""}">
+        <span class="quando">${new Date(r.quando).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+        <span><strong>${esc(r.azione)}</strong> · ${esc(r.chi_nome || "—")}<br><span class="tenue">${esc(r.dettaglio || "")}</span></span>
+      </li>`).join("") : `<li class="vuoto">${data.length ? "Nessun risultato." : "Ancora niente: le azioni compaiono da quando è installato il registro."}</li>`;
+  };
+  $("#reg-cerca", corpo).oninput = disegna;
+  disegna();
 }
 
 // Limiti del piano gratuito di Supabase
@@ -1819,7 +1962,7 @@ async function paginaAnimale(id) {
     ${cardInstalla()}${clinica ? "" : cardNotifiche()}
     <div class="card testata-animale">
       <span class="ico" aria-hidden="true">${iniziale(an.nome)}</span>
-      <div><h2>${esc(an.nome)}</h2>
+      <div><h2>${esc(an.nome)} ${clinica ? bollinoUrgente(an) : ""}</h2>
         <span class="tenue piccolo-t">${esc([specie(an.specie), an.razza].filter(Boolean).join(" · "))}${clinica && an.clienti ? ` · ${esc(an.clienti.nome)}` : ""}</span></div>
     </div>
     ${clinica ? schedeAnimale(id, "galleria") : ""}
@@ -1831,6 +1974,9 @@ async function paginaAnimale(id) {
     ${clinica ? `<div class="card"><label style="margin:0">Veterinario di riferimento
       <select id="sel-vet">${opzioniVeterinari(staff, an.veterinario_id)}</select></label>
       <p class="tenue piccolo-t" style="margin:.4rem 0 0">Riceve l'avviso quando il proprietario carica una foto. Se non c'è nessuno, l'avviso va ai responsabili.</p>
+      ${"urgente" in an ? `<div class="riga-strumento riga-urgente">
+        <span class="piccolo-t tenue">${an.urgente ? "Segnato urgente: compare in cima alla lista di tutti." : "Da tenere d'occhio? Segnalo urgente."}</span>
+        <button class="btn piccolo ${an.urgente ? "" : "pericolo"}" id="b-urgente">${ic("allerta")} ${an.urgente ? "Togli urgente" : "Segna urgente"}</button></div>` : ""}
       ${inFerie(vetAn) ? `<p class="in-ferie" style="margin:.5rem 0 0">${ic("calendario")} In ferie${vetAn.ferie_fino ? ` fino al ${fmtData(vetAn.ferie_fino)}` : ""}: gli avvisi vanno a ${esc(nomeDi(staff, vetAn.sostituto_id))}</p>` : ""}</div>` : ""}
     ${clinica && dialogoAttivo ? `<div class="card strumenti-clinica">
       <div class="riga-strumento">
@@ -1902,6 +2048,15 @@ async function paginaAnimale(id) {
     </div>
     ${clinica && (stato.responsabile || an.veterinario_id === stato.utente.id) ? `<div style="margin-top:2rem"><button class="btn pericolo piccolo" id="b-elimina-animale">Elimina ${esc(an.nome)} e le sue foto</button></div>` : ""}
   `, clinica ? `#/cliente/${an.cliente_id}` : "#/"));
+
+  const bu = $("#b-urgente");
+  if (bu) bu.onclick = async () => {
+    bu.disabled = true;
+    const { error } = await sb.from("animali").update({ urgente: !an.urgente }).eq("id", id);
+    if (error) { bu.disabled = false; toast(error.message, true); return; }
+    toast(an.urgente ? "Non più urgente" : "Segnato urgente");
+    paginaAnimale(id);
+  };
 
   const sv = $("#sel-vet");
   if (sv) sv.onchange = async () => {

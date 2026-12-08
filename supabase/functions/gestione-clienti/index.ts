@@ -23,6 +23,22 @@ async function utenteLibero(admin: any, base: string): Promise<string> {
   return `${base}${Date.now() % 1000}`;
 }
 
+// Registro attività (aggiornamento 11): se la tabella non c'è ancora, non succede niente
+// deno-lint-ignore no-explicit-any
+async function registra(admin: any, chi: string, azione: string, dettaglio: string) {
+  try {
+    const { data: s } = await admin.from("staff").select("nome").eq("user_id", chi).maybeSingle();
+    let nome = s?.nome as string | undefined;
+    if (!nome) {
+      const { data: c } = await admin.from("clienti").select("nome").eq("user_id", chi).maybeSingle();
+      nome = c?.nome ? `Cliente ${c.nome}` : "Sconosciuto";
+    }
+    await admin.from("registro").insert({ chi, chi_nome: nome, azione, dettaglio });
+  } catch {
+    // niente: il registro non deve mai bloccare un'azione
+  }
+}
+
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -141,6 +157,7 @@ Deno.serve(async (req) => {
         await admin.auth.admin.updateUserById(ud.user.id, { email: emailDa(io.codice), email_confirm: true });
         throw ec;
       }
+      await registra(admin, ud.user.id, "Nome utente cambiato dal cliente", `${io.codice} → ${nuovo}`);
       return json({ ok: true, codice: nuovo });
     }
 
@@ -180,6 +197,7 @@ Deno.serve(async (req) => {
           await admin.auth.admin.deleteUser(data.user.id);
           throw ei;
         }
+        await registra(admin, ud.user.id, "Account del personale creato", `${nome} (${utente}, ${ruolo})`);
         return json({ nome, utente, ruolo, password });
       }
 
@@ -192,6 +210,7 @@ Deno.serve(async (req) => {
         const password = nuovaPassword();
         const { error } = await admin.auth.admin.updateUserById(membro.user_id, { password });
         if (error) throw error;
+        await registra(admin, ud.user.id, "Nuova password al personale", membro.nome || "");
         return json({ nome: membro.nome, utente: membro.email, ruolo: membro.ruolo, password });
       }
 
@@ -211,6 +230,7 @@ Deno.serve(async (req) => {
           throw error;
         }
         await admin.from("staff").update({ email }).eq("user_id", membro.user_id);
+        await registra(admin, ud.user.id, "Nome utente del personale cambiato", `${membro.nome || ""}: ${utente}`);
         return json({ ok: true, utente });
       }
 
@@ -237,6 +257,12 @@ Deno.serve(async (req) => {
           // Se non si può eliminare, l'account viene bloccato per sempre
           await admin.auth.admin.updateUserById(membro.user_id, { ban_duration: "876000h" });
         }
+        let dove = "";
+        if (spostati) {
+          const { data: c } = await admin.from("staff").select("nome").eq("user_id", passaA).maybeSingle();
+          dove = `, ${spostati} pazienti passati a ${c?.nome ?? "un collega"}`;
+        }
+        await registra(admin, ud.user.id, "Account del personale rimosso", `${membro.nome || ""}${dove}`);
         return json({ ok: true, spostati });
       }
 
@@ -275,6 +301,7 @@ Deno.serve(async (req) => {
         await admin.auth.admin.deleteUser(userId);
         throw error;
       }
+      await registra(admin, ud.user.id, "Cliente creato", `${nome} (${codice})`);
       return json({ cliente, codice, password });
     }
 
@@ -298,6 +325,7 @@ Deno.serve(async (req) => {
         if (error) throw error;
         await admin.from("clienti").update({ user_id: data.user.id }).eq("id", cliente.id);
       }
+      await registra(admin, ud.user.id, "Nuova password al cliente", `${cliente.nome} (${cliente.codice})`);
       return json({ cliente, codice: cliente.codice, password });
     }
 
@@ -332,9 +360,13 @@ Deno.serve(async (req) => {
           await admin.storage.from("cartella").remove(privati.slice(i, i + 100));
         }
       }
+      const { data: nomiAnimali } = await admin.from("animali").select("nome").eq("cliente_id", cliente.id);
       const { error } = await admin.from("clienti").delete().eq("id", cliente.id);
       if (error) throw error;
       if (cliente.user_id) await admin.auth.admin.deleteUser(cliente.user_id);
+      const elenco = (nomiAnimali ?? []).map((a) => a.nome).join(", ");
+      await registra(admin, ud.user.id, "Cliente eliminato",
+        `${cliente.nome} (${cliente.codice})${elenco ? `, con ${elenco}` : ""}`);
       return json({ ok: true });
     }
 

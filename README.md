@@ -80,3 +80,6 @@ e conviene tenere il progetto Supabase in una regione europea.
   sceglie il sostituto e l'ultimo giorno. Il sostituto riceve gli avvisi dei pazienti, li vede in "Solo i miei pazienti"
   e può segnare le foto come viste. Il giorno dopo la fine tutto torna da solo. Va ridistribuita la funzione `notifiche`.
   Su ogni foto compaiono data e ora dello scatto (lette dalla foto stessa; l'ora c'è solo se lo scatto è del giorno scelto).
+- `supabase/aggiornamento-11-urgenti-registro-statistiche.sql`: **pazienti urgenti** (pulsante nella pagina del paziente, riquadro in cima alla lista),
+  e in Gestione (solo responsabile) **Statistiche**, **Clienti inattivi** e **Registro attività**.
+  Il registro lo scrivono il database (pazienti, foto, chirurgia, risposte, ferie) e la funzione `gestione-clienti-` (clienti e personale): va ridistribuita.
