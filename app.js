@@ -447,6 +447,10 @@ async function dialogFerie(vet, dopo = () => router()) {
   const attive = inFerie(s);
   // Chi è in ferie non può fare da sostituto
   const colleghi = staff.filter((x) => x.user_id !== vet && !inFerie(x));
+  // Colleghi che questo veterinario sta sostituendo: prima di partire va scelto chi li segue al posto suo
+  const sostituiti = staff.filter((x) => x.sostituto_id === vet && inFerie(x));
+  const candidati = (x) => staff.filter((y) => y.user_id !== vet && y.user_id !== x.user_id && !inFerie(y));
+  const bloccato = sostituiti.some((x) => !candidati(x).length);
   const d = apriDialog(`
     <div class="d-testa"><h3>Ferie${io ? "" : " · " + esc(s.nome || "")}</h3><button class="chiudi" data-chiudi aria-label="Chiudi">×</button></div>
     <form id="f-ferie">
@@ -457,18 +461,32 @@ async function dialogFerie(vet, dopo = () => router()) {
           ${colleghi.map((x) => `<option value="${x.user_id}" ${x.user_id === s.sostituto_id ? "selected" : ""}>${esc(x.nome || "Senza nome")}${x.user_id === stato.utente.id ? " (tu)" : ""}</option>`).join("")}
         </select></label>
         <label>Ultimo giorno di ferie<input type="date" id="fe-fino" min="${oggi()}" value="${attive && s.ferie_fino ? s.ferie_fino : ""}" required></label>
-        <p class="tenue piccolo-t" style="margin:-.5rem 0 .6rem">Le ferie iniziano subito. Il giorno dopo l'ultimo gli avvisi tornano da soli al veterinario di riferimento.</p>`
+        <p class="tenue piccolo-t" style="margin:-.5rem 0 .6rem">Le ferie iniziano subito. Il giorno dopo l'ultimo gli avvisi tornano da soli al veterinario di riferimento.</p>
+        ${sostituiti.map((x) => `<div class="passa-sostituzione">
+          <p style="margin:0 0 .4rem"><strong>${io ? "Stai sostituendo" : "Sta sostituendo"} ${esc(x.nome || "un collega")}${x.ferie_fino ? ` fino al ${fmtData(x.ferie_fino)}` : ""}.</strong></p>
+          ${candidati(x).length ? `<label style="margin:0">Chi ${io ? "lo segue al posto tuo" : "lo segue al suo posto"}?<select data-passa="${x.user_id}" data-fino="${x.ferie_fino || ""}" required>
+            ${candidati(x).map((y) => `<option value="${y.user_id}">${esc(y.nome || "Senza nome")}${y.user_id === stato.utente.id ? " (tu)" : ""}</option>`).join("")}
+          </select></label>` : `<p class="msg" style="margin:0">Non c'è nessun altro libero che possa sostituire ${esc(x.nome || "il collega")}.</p>`}
+        </div>`).join("")}`
       : `<p>Non ci sono altri veterinari disponibili come sostituto: gli altri sono in ferie.</p>`}
       <p class="msg" id="msg-ferie"></p>
       <div class="d-azioni">
         ${attive ? `<button type="button" class="btn" id="fe-fine">Ferie finite</button>` : `<button type="button" class="btn" data-chiudi>Annulla</button>`}
-        ${colleghi.length ? `<button class="btn primario">${attive ? "Salva" : "Inizia le ferie"}</button>` : ""}
+        ${colleghi.length && !bloccato ? `<button class="btn primario">${attive ? "Salva" : "Inizia le ferie"}</button>` : ""}
       </div>
     </form>`);
   const msg = $("#msg-ferie", d);
   const salva = async (sostituto, fino, btn) => {
     btn.disabled = true; msg.textContent = "";
-    const { error } = await sb.rpc("imposta_ferie", { vet, sostituto, fino });
+    // Prima si passano le sostituzioni in corso, poi si salvano le ferie
+    let error = null;
+    if (sostituto) {
+      for (const sel of $$("[data-passa]", d)) {
+        ({ error } = await sb.rpc("imposta_ferie", { vet: sel.dataset.passa, sostituto: sel.value, fino: sel.dataset.fino || null }));
+        if (error) break;
+      }
+    }
+    if (!error) ({ error } = await sb.rpc("imposta_ferie", { vet, sostituto, fino }));
     if (error) {
       msg.textContent = manca10(error.message) ? MSG_AGG10 : error.message;
       btn.disabled = false;

@@ -19,12 +19,22 @@ returns uuid language sql stable security definer set search_path = public as $$
       from public.staff s where s.user_id = v), v);
 $$;
 
--- Impostare o togliere le ferie: lo fa il veterinario per sé, il responsabile per chiunque
+-- Impostare o togliere le ferie: lo fa il veterinario per sé, il responsabile per chiunque.
+-- Chi sta sostituendo un collega può solo passare la sostituzione a un altro (stessa data).
 create or replace function public.imposta_ferie(vet uuid, sostituto uuid, fino date)
 returns void language plpgsql security definer set search_path = public as $$
+declare
+  attuale public.staff%rowtype;
+  chi text;
 begin
+  select * into attuale from public.staff where user_id = vet;
+  if not found then raise exception 'Veterinario non trovato'; end if;
   if not (vet = auth.uid() or public.is_responsabile()) then
-    raise exception 'Puoi cambiare solo le tue ferie';
+    -- Il sostituto attuale può solo passare la sostituzione a un altro collega
+    if attuale.sostituto_id is distinct from auth.uid() or sostituto is null
+       or fino is distinct from attuale.ferie_fino then
+      raise exception 'Puoi cambiare solo le tue ferie';
+    end if;
   end if;
   if sostituto is null then
     update public.staff set sostituto_id = null, ferie_fino = null where user_id = vet;
@@ -41,6 +51,12 @@ begin
   end if;
   if fino is not null and fino < current_date then
     raise exception 'La data di fine ferie è già passata';
+  end if;
+  -- Chi sta sostituendo qualcuno, prima di andare in ferie deve passare la sostituzione a un altro
+  select string_agg(coalesce(nullif(nome, ''), 'un collega'), ', ') into chi
+    from public.staff where sostituto_id = vet and (ferie_fino is null or ferie_fino >= current_date);
+  if chi is not null then
+    raise exception 'Prima scegli chi sostituisce % al posto tuo', chi;
   end if;
   update public.staff set sostituto_id = sostituto, ferie_fino = fino where user_id = vet;
 end;

@@ -346,3 +346,4 @@ dialog.largo { width: min(1000px, calc(100vw - 24px)); }
 .card.ferie { border-left: 4px solid var(--primario); }
 .card.ferie .riga-strumento + .riga-strumento { margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--bordo); }
 .in-ferie { display: block; color: var(--primario); font-size: .85rem; font-weight: 600; margin-top: .15rem; }
+.passa-sostituzione { margin: 0 0 .9rem; padding: .7rem .8rem; border-radius: var(--r); background: var(--primario-chiaro); }
